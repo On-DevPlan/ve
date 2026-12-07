@@ -303,6 +303,33 @@ export default function DisplayView({ doc, onGoEdit }: DisplayViewProps) {
         </div>
       </div>
 
+      {/* 手机端表头被隐藏,用一条紧凑的排序栏保留排序能力(桌面端不显示) */}
+      <div className="sl-gh-dsortbar">
+        <label className="sl-gh-dsortbar__label" htmlFor="sl-gh-sort-select">排序</label>
+        <select
+          id="sl-gh-sort-select"
+          className="sl-gh-select"
+          value={sort.key}
+          onChange={(e) => setSort({ key: e.target.value, dir: sort.dir })}
+        >
+          <option value="order">默认顺序</option>
+          <option value="name">项目名</option>
+          <option value="highlights">亮点</option>
+          <option value="insights">启发</option>
+          {visibleColumns.map((c) => (
+            <option key={c.id} value={c.id}>{c.title}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="sl-gh-btn sl-gh-btn--ghost sl-gh-btn--sm"
+          onClick={() => setSort((prev) => ({ ...prev, dir: prev.dir === 1 ? -1 : 1 }))}
+          aria-label={sort.dir === 1 ? '切换为降序' : '切换为升序'}
+        >
+          {sort.dir === 1 ? '升序' : '降序'}
+        </button>
+      </div>
+
       <div className="sl-gh-dtable-wrap">
         <table className="sl-gh-dtable" aria-label="项目展示">
           <thead>
@@ -320,26 +347,26 @@ export default function DisplayView({ doc, onGoEdit }: DisplayViewProps) {
           <tbody>
             {sortedRows.map((row) => (
               <tr key={row.id}>
-                <td>
+                <td data-label="GitHub 链接">
                   <RepoLink url={row.repoUrl} name="" />
                 </td>
-                <td className="sl-gh-dname">{row.name || '—'}</td>
-                <td className="sl-gh-dtext">{row.highlights || <span className="sl-gh-dim">—</span>}</td>
-                <td className="sl-gh-dtext">{row.insights || <span className="sl-gh-dim">—</span>}</td>
-                <td>
+                <td className="sl-gh-dname" data-label="项目名">{row.name || '—'}</td>
+                <td className="sl-gh-dtext" data-label="亮点">{row.highlights || <span className="sl-gh-dim">—</span>}</td>
+                <td className="sl-gh-dtext" data-label="启发">{row.insights || <span className="sl-gh-dim">—</span>}</td>
+                <td data-label="产出">
                   {row.output ? <RichText value={row.output} /> : <span className="sl-gh-dim">—</span>}
                 </td>
                 {visibleColumns.map((c) => {
                   const v = row.values[c.id] ?? '';
                   if (c.type === 'number') {
                     return (
-                      <td key={c.id} className="sl-gh-dnum">
+                      <td key={c.id} className="sl-gh-dnum" data-label={c.title}>
                         {v.trim() !== '' ? v : <span className="sl-gh-dim">—</span>}
                       </td>
                     );
                   }
                   return (
-                    <td key={c.id} className="sl-gh-dtext">
+                    <td key={c.id} className="sl-gh-dtext" data-label={c.title}>
                       {c.type === 'multi-select' ? (
                         <TagList value={v} />
                       ) : v ? (

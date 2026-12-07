@@ -8,10 +8,10 @@ import { emptyDoc } from '@api/components/github-show/types';
 function sampleDoc() {
   const doc = emptyDoc('a@b.c', 1000);
   doc.columns = [
-    { id: 'c1', title: '技术栈', type: 'text', createdAt: 2, hiddenInDisplay: false },
-    { id: 'c2', title: '标签', type: 'multi-select', createdAt: 3, hiddenInDisplay: false },
-    { id: 'c3', title: '评分', type: 'number', createdAt: 4, hiddenInDisplay: false },
-    { id: 'c4', title: '内部备注', type: 'text', createdAt: 5, hiddenInDisplay: true },
+    { id: 'c1', title: '技术栈', type: 'text', createdAt: 2, updatedAt: 2, hiddenInDisplay: false },
+    { id: 'c2', title: '标签', type: 'multi-select', createdAt: 3, updatedAt: 3, hiddenInDisplay: false },
+    { id: 'c3', title: '评分', type: 'number', createdAt: 4, updatedAt: 4, hiddenInDisplay: false },
+    { id: 'c4', title: '内部备注', type: 'text', createdAt: 5, updatedAt: 5, hiddenInDisplay: true },
   ];
   doc.rows.push({
     id: 'r1',

@@ -94,6 +94,20 @@
 }
 .sl-gh-btn--ghost:hover { background: var(--sl-color-surface-alt, #f3f4f6); }
 
+/* 多端合并轻提示:一条细带,不打断编辑 */
+.sl-gh-mergebar {
+  padding: 4px 16px;
+  font-size: 11.5px;
+  color: #065f46;
+  background: #ecfdf5;
+  border-bottom: 1px solid #d1fae5;
+  animation: sl-gh-fade-in 0.18s ease-out;
+}
+@keyframes sl-gh-fade-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* ===== 同步状态条 ===== */
 .sl-gh-pill {
   display: inline-flex;
@@ -114,6 +128,27 @@
 }
 .sl-gh-pill--error:hover { background: #fef2f2; }
 .sl-gh-pill--guest { color: var(--sl-color-text-secondary, #6b7280); }
+.sl-gh-pill__time {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.sl-gh-pill__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.65;
+  transition: background 0.15s, opacity 0.15s;
+}
+.sl-gh-pill__icon:hover { opacity: 1; background: rgba(37, 99, 235, 0.1); }
+.sl-gh-pill__icon svg { display: block; }
 .sl-gh-pill__btn {
   font: inherit;
   font-size: 12px;
@@ -127,16 +162,25 @@
 .sl-gh-pill__btn:hover { background: rgba(37, 99, 235, 0.08); }
 
 /* ===== 表格 ===== */
+/* 滚动容器放在 wrap 上,表格本身只负责布局 —— 见 GithubShowTable 顶部注释。 */
+.sl-gh-tablewrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
 .sl-gh-table {
   display: grid;
-  grid-template-columns: 300px 170px 1fr 1fr 160px repeat(var(--sl-gh-custom-cols, 0), 160px) 44px;
-  overflow-x: auto;
+  /* 列 track 由 JSX 的 gridTemplateColumns 按自定义列数生成 */
+  min-width: 100%;
 }
 
 .sl-gh-head {
   display: contents;
 }
 .sl-gh-head > .sl-gh-cell {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   font-size: 12px;
   font-weight: 600;
   color: var(--sl-color-text-secondary, #6b7280);
@@ -384,6 +428,9 @@
 /* 底部添加行 */
 .sl-gh-add-row {
   grid-column: 1 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font: inherit;
   font-size: 13px;
   margin: 8px 12px;
@@ -490,11 +537,13 @@
   border-color: #7dd3fc;
 }
 .sl-gh-share__popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  /* 坐标由 floating-ui 计算(viewport 坐标) */
+  position: fixed;
+  left: 0;
+  top: 0;
   z-index: 30;
   width: 360px;
+  box-sizing: border-box;
   max-width: calc(100vw - 24px);
   padding: 12px 14px;
   background: #ffffff;
@@ -974,6 +1023,9 @@
   height: 220px;
 }
 
+/* 手机端排序栏(桌面端表头可点,不需要这条) */
+.sl-gh-dsortbar { display: none; }
+
 /* 展示表格:只读、吸顶表头、斑马纹 */
 .sl-gh-dtable-wrap {
   overflow-x: auto;
@@ -1052,12 +1104,117 @@
 .sl-gh-dsort:hover { color: var(--sl-color-primary, #2563eb); }
 .sl-gh-dsort__arrow { font-size: 11px; }
 
-/* 移动端:列收窄 */
-@media (max-width: 768px) {
-  .sl-gh-table {
-    grid-template-columns: 240px 130px 1fr 1fr 130px repeat(var(--sl-gh-custom-cols, 0), 130px) 36px;
-  }
-  .sl-gh-search { width: 160px; }
+/* ===== 窄屏 ===== */
+@media (max-width: 900px) {
+  .sl-gh-search { width: 170px; }
   .sl-gh-dstats { grid-template-columns: repeat(2, 1fr); }
   .sl-gh-dcharts { grid-template-columns: 1fr; }
+}
+
+/* 手机:表格改成「每条项目一张卡」。
+   横向滚 7+ 列在手机上不可用,所以按 data-label 把单元格竖排成 标签/值 两列;
+   编辑能力(链接、文本、多选、数字、排序、删除)全部保留。 */
+@media (max-width: 720px) {
+  .sl-gh-topbar { padding: 10px 12px; gap: 8px; }
+  .sl-gh-topbar__right { gap: 6px; }
+  .sl-gh-search { width: 100%; order: 10; }
+
+  .sl-gh-table {
+    display: block;
+    width: 100%;
+    padding: 8px;
+    box-sizing: border-box;
+  }
+  .sl-gh-head { display: none; }
+  .sl-gh-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    border: 1px solid var(--sl-color-border, #e5e7eb);
+    border-radius: 10px;
+    background: var(--sl-color-surface, #fff);
+    padding: 2px 10px 6px;
+    margin-bottom: 8px;
+  }
+  .sl-gh-row:hover > .sl-gh-cell { background: transparent; }
+  .sl-gh-cell {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 6px;
+    align-items: start;
+    padding: 5px 0;
+    border-bottom: 1px dashed var(--sl-color-border, #eef0f3);
+  }
+  .sl-gh-row > .sl-gh-cell:last-child { border-bottom: none; }
+  .sl-gh-cell::before {
+    content: attr(data-label);
+    padding-top: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--sl-color-text-dim, #9ca3af);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sl-gh-cell--url { padding-left: 0; }
+  .sl-gh-cell--ops {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+  .sl-gh-cell--ops::before {
+    flex: none;
+    width: 72px;
+    padding-top: 0;
+  }
+  .sl-gh-textarea { min-height: 26px; }
+  .sl-gh-add-row { margin: 4px 0; width: 100%; justify-content: center; box-sizing: border-box; }
+}
+
+/* 展示页在手机上同样卡片化 —— 只读表格 640px min-width 在 390px 视口只能横向拖,
+   给面试官看的页面尤其不该这样。表头隐藏,按 data-label 排成 标签/值 两列。 */
+@media (max-width: 720px) {
+  .sl-gh-dsortbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sl-gh-dsortbar__label {
+    font-size: 12px;
+    color: var(--sl-color-text-secondary, #6b7280);
+  }
+  .sl-gh-dsortbar .sl-gh-select { flex: 1; min-width: 0; }
+  .sl-gh-dtable-wrap { overflow-x: visible; border: none; background: transparent; }
+  .sl-gh-dtable { min-width: 0; width: 100%; }
+  .sl-gh-dtable thead { display: none; }
+  .sl-gh-dtable tbody { display: block; }
+  .sl-gh-dtable tbody tr {
+    display: block;
+    border: 1px solid var(--sl-color-border, #e5e7eb);
+    border-radius: 10px;
+    background: var(--sl-color-surface, #fff);
+    padding: 2px 10px 6px;
+    margin-bottom: 8px;
+  }
+  .sl-gh-dtable tbody tr:nth-child(even) { background: var(--sl-color-surface, #fff); }
+  .sl-gh-dtable tbody tr:hover { background: var(--sl-color-surface, #fff); }
+  .sl-gh-dtable td {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 6px;
+    align-items: start;
+    padding: 5px 0;
+    border-bottom: 1px dashed var(--sl-color-border, #eef0f3);
+  }
+  .sl-gh-dtable td::before {
+    content: attr(data-label);
+    padding-top: 1px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--sl-color-text-dim, #9ca3af);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sl-gh-dtable td:last-child { border-bottom: none; }
 }

@@ -2,7 +2,7 @@
 
 GitHub 项目展示数据库 —— Notion/Feishu 式表格,给面试官看项目介绍与开发启发(减少用人成本)。
 
-## 功能(v1.4.0)
+## 功能(v1.5.0)
 
 - **双视图**:编辑视图(维护数据)/ 展示视图(给面试官看),顶栏一键切换,记忆上次选择
 - **数据库表格**:第一列 GitHub 链接,后续列:项目名 / 亮点 / 启发 / 产出(可选文本列)+ 自定义列,全部内联可编辑
@@ -18,10 +18,14 @@ GitHub 项目展示数据库 —— Notion/Feishu 式表格,给面试官看项�
 - **链接自动解析**:粘贴 `https://github.com/owner/repo` 自动填充项目名,可手动覆盖
 - **TOML 批量导入**(2026-09 起):编辑视图顶栏「导入」按钮,粘贴 / 上传 TOML 一次性导入多行项目;支持 gh CLI 提示词一键复制(详见下文)
 - **搜索**:跨链接 / 项目名 / 亮点 / 启发 / 产出 / 自定义列过滤
-- **云端同步**:整份文档 JSON blob 存单个 KV key(`github-show`),登录后自动云端保存
-- **游客降级**:未登录时数据保存在本机 localStorage,登录后无缝接管
+- **多端同步**(v1.5.0):整份文档 JSON blob 存单个 KV key(`github-show`);保存时先读云端、按行/列 `updatedAt` 合并、再写回,显著降低两台设备互相覆盖的概率(非强一致,见「多端合并规则」的已知边界)
+- **删除墓碑**:删除行/列会写入 `tombstones`,离线设备重新上线时不会把已删内容合并回来(墓碑保留 30 天)
+- **自动拉取**:窗口重新可见 / 获得焦点 / 每 20s 轮询 / 同源标签页 BroadcastChannel 通知;顶栏「已同步 HH:MM」旁可手动立即同步;保存失败会保留「同步失败 · 点击重试」入口,不会被轮询改写成假的「保存中」
+- **游客接管**:未登录时数据保存在本机 localStorage,登录后与云端文档合并上传,成功后清掉本地游客副本
+- **手机布局**(v1.5.0):≤720px 时编辑表格与展示表格都变成「每条项目一张卡」,标签/值两列排布,横向滚动消失;展示页保留一条紧凑排序栏(列头在手机上隐藏)
+- **无障碍弹窗**(v1.5.0):焦点圈定、Esc 关闭、关闭后焦点归还;分享弹层用 floating-ui 自动翻转避让视口
 - **公开分享 URL**(2026-09 起):URL 带 `?groupId=N[&key=...]` 时进入只读分享模式,任何人(匿名)都能看别人公开的 github-show,详情见下文
-- **删除两步确认**:`×` → `?` → 删除,避免误删
+- **删除两步确认**:垃圾桶图标 → `?` → 再次点击删除,避免误删
 
 ## 公开分享 URL(v1.3.0+)
 
@@ -122,7 +126,7 @@ TOML,适合手工整理仓库清单的场景)。
 公开分享模式(URL 带 `?groupId=`)下导入按钮与弹窗整体隐藏,`importProjects` 内部再兜底
 返回只读错误(双保险)。
 
-## 数据模型(v1.4.0)
+## 数据模型(v1.5.0)
 
 ```ts
 interface GithubShowColumn {
@@ -130,6 +134,7 @@ interface GithubShowColumn {
   title: string;
   type: 'text' | 'multi-select' | 'number'; // 列类型;multi-select 值存 JSON 数组字符串
   createdAt: number;
+  updatedAt: number;       // v1.5.0:列级 LWW 合并依据
   hiddenInDisplay: boolean; // 是否在展示页隐藏(编辑页始终显示);默认 false
 }
 
@@ -146,12 +151,40 @@ interface GithubShowRow {
 }
 ```
 
-整份 `GithubShowDoc { meta, columns[], rows[] }` 序列化为一个 JSON,存 `kvV1` 单 key(模型二
-single-blob,不传 groupId,后端走 caller default_group_id),与 shortcut-library / color-studio
-同范式。旧文档读取时自动迁移:v1.3.0 补 `hiddenInDisplay:false`;
-v1.2.0 的 `demoUrl` 字段更名为 `output`(线上地址列 → 产出列);
-v1.1.0 的 link 列收敛为 text(自动渲染 http 等价);v1.0.0 补 output / values / columns。
+整份 `GithubShowDoc { meta, columns[], rows[], tombstones }` 序列化为一个 JSON,存 `kvV1` 单 key
+(模型二 single-blob,不传 groupId,后端走 caller default_group_id),与 shortcut-library /
+color-studio 同范式。旧文档读取时自动迁移:v1.4.0 补列 `updatedAt` 与空 `tombstones`;
+v1.3.0 补 `hiddenInDisplay:false`;v1.2.0 的 `demoUrl` 字段更名为 `output`;
+v1.1.0 的 link 列收敛为 text;v1.0.0 补 output / values / columns。
+
+### 多端合并规则(v1.5.0)
+
+`mergeDocs(local, remote)` 是纯函数(`api/components/github-show/merge.ts`):
+
+1. 行 / 列按 id 求并集;同一 id 取 `updatedAt` 较新的一份(同毫秒保留本机,避免编辑时内容回跳)
+2. 删除用墓碑表达:墓碑时间 ≥ 对端该条目的 `updatedAt` 时丢弃对端旧数据
+3. 顺序以 `meta.updatedAt` 较新的文档为基准,另一份独有的行追加在后
+4. 已删除列的单元格值会被一并清理;墓碑 30 天后裁剪
+5. 已知边界:
+   - 同一行在两台设备上「同时改不同字段」时以较新的整行为准(没有 base 版本可做字段级三路合并)
+   - `updatedAt` 来自各自设备的客户端时钟,时钟明显漂移时 LWW 可能选错
+   - 保存是读-合并-写,不是服务端原子 CAS;两台设备在同一往返窗口内保存仍可能有一方被覆盖,下一次轮询通常会收敛
+   - 墓碑保留 30 天,超过 30 天仍离线的设备重新上线时,其旧数据可能让删除复活
+   - 未登录游客的数据在登录时并入**当前登录账号**;同一浏览器随后换账号登录会带走这份游客数据
+
 行顺序即 `rows` 数组序,编辑模式上移 / 下移后随保存同步;展示页可按数字列排序快速调整浏览顺序。
+
+## 外部依赖(v1.5.0 新增)
+
+| 依赖 | 用途 | 为什么选它 |
+| --- | --- | --- |
+| `lucide-react` | 排序 / 删除 / 添加 / 同步图标 | 纯 SVG 组件,无 portal、无全局样式,ShadowRoot 内可直接用;按需 tree-shake |
+| `@floating-ui/dom` | 分享弹层定位 | `flip` + `shift` 让 360px 弹层在窄屏/右边缘自动翻转平移,替代手写 absolute 定位 |
+
+没有引入 portal 型 UI 组件库(Radix / Headless UI 等):组件运行在 ShadowRoot 内,
+默认 portal 会挂到 `document.body`,样式(adopted 到影子根)与事件边界都会失效,
+需要额外的 container/focus 适配,收益不抵复杂度。弹窗的焦点圈定 / Esc / 焦点归还
+用组件内轻量 hook `useDialogA11y` 实现。
 
 ## 目录
 
@@ -160,7 +193,7 @@ index.tsx                  # 入口(双视图切换 + 组合)
 component.config.ts        # 组件元数据
 index.css                  # sl-gh- 前缀样式
 src/
-  hooks/useGithubShow.ts   # 数据层:JWT 选 store + debounce 保存 + 行列 CRUD
+  hooks/useGithubShow.ts   # 数据层:JWT 选 store + 多端合并 / 轮询 / 游客接管 + 行列 CRUD
   hooks/useECharts.ts      # ECharts 生命周期(按需注册 + resize + dispose)
   hooks/useAuth.ts         # re-export host 登录态
   hooks/useLoginModal.ts   # re-export host 登录弹窗
@@ -170,6 +203,7 @@ src/
   utils/repo.ts            # GitHub 链接解析 + http 链接/文本拆分纯函数
   utils/tags.ts            # 多选值序列化 / 解析纯函数
   engine/stats.ts          # 展示统计纯函数(指标 + 图表数据)
+  hooks/useDialogA11y.ts   # 弹窗焦点圈定 / Esc / 焦点归还
   engine/import-parser.ts  # TOML 导入解析器(零依赖,[[projects]] 子集)
   engine/import-prompts.ts # 格式说明提示词 + gh CLI 盘点提示词生成
   engine/printDoc.ts       # PDF 导出内容生成(纯函数,可单测)

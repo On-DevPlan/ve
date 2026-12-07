@@ -13,7 +13,9 @@
 //     渲染链接,可写说明,可修改可清空;旧数据读取时自动迁移
 //   - v1.4.0:自定义列新增 number(数字)类型,展示页按数字列排序可快速控制展示
 //     顺序;每列新增 hiddenInDisplay —— 控制该列是否在展示页显示(默认显示)
-//   - 整个文档序列化成一个 JSON blob,存单个 KV key('github-show')
+//   - v1.5.0:多端同步。列新增 updatedAt(合并时按列级 LWW 取舍);文档新增
+//     tombstones(删除墓碑),避免已删除的行 / 列被另一台旧设备合并回来。
+//     整个文档仍序列化成一个 JSON blob,存单个 KV key('github-show')。
 
 export type GithubShowColumnType = 'text' | 'multi-select' | 'number';
 
@@ -22,6 +24,8 @@ export interface GithubShowColumn {
   title: string;
   type: GithubShowColumnType;
   createdAt: number;
+  /** v1.5.0 起:最后一次修改时间(重命名 / 改类型),多端合并按它做列级 LWW */
+  updatedAt: number;
   /** 是否在展示页隐藏(编辑页始终显示);默认 false */
   hiddenInDisplay: boolean;
 }
@@ -44,15 +48,39 @@ export interface GithubShowRow {
   updatedAt: number;
 }
 
+/**
+ * 删除墓碑:id → 删除时间(ms)。
+ * 多端合并时,若墓碑时间不早于对端该行的 updatedAt,则对端的行不再被并入
+ * (否则 A 设备删除、B 设备离线仍持有旧 doc,B 上线后会把行"复活")。
+ */
+export interface GithubShowTombstones {
+  rows: Record<string, number>;
+  columns: Record<string, number>;
+}
+
 export interface GithubShowDoc {
   meta: {
-    schemaVersion: '1.4.0';
+    schemaVersion: '1.5.0';
     createdAt: number;
     updatedAt: number;
     authorEmail: string;
   };
   /** 用户扩展的自定义列(内建列固定,不在此列) */
   columns: GithubShowColumn[];
+  rows: GithubShowRow[];
+  /** 删除墓碑(合并用);旧文档读取时补空对象 */
+  tombstones: GithubShowTombstones;
+}
+
+/** v1.4.0 旧文档形状 —— 仅用于迁移读取(列无 updatedAt,文档无 tombstones)。 */
+export interface GithubShowDocV140 {
+  meta: {
+    schemaVersion: '1.4.0';
+    createdAt: number;
+    updatedAt: number;
+    authorEmail: string;
+  };
+  columns: Array<Omit<GithubShowColumn, 'updatedAt'>>;
   rows: GithubShowRow[];
 }
 
@@ -64,7 +92,7 @@ export interface GithubShowDocV130 {
     updatedAt: number;
     authorEmail: string;
   };
-  columns: Array<Omit<GithubShowColumn, 'hiddenInDisplay'>>;
+  columns: Array<Omit<GithubShowColumn, 'hiddenInDisplay' | 'updatedAt'>>;
   rows: GithubShowRow[];
 }
 
@@ -76,7 +104,7 @@ export interface GithubShowDocV120 {
     updatedAt: number;
     authorEmail: string;
   };
-  columns: Array<Omit<GithubShowColumn, 'hiddenInDisplay'>>;
+  columns: Array<Omit<GithubShowColumn, 'hiddenInDisplay' | 'updatedAt'>>;
   rows: Array<Omit<GithubShowRow, 'output'> & { demoUrl: string }>;
 }
 
@@ -89,7 +117,7 @@ export interface GithubShowDocV110 {
     authorEmail: string;
   };
   columns: Array<
-    Omit<GithubShowColumn, 'hiddenInDisplay' | 'type'> & {
+    Omit<GithubShowColumn, 'hiddenInDisplay' | 'updatedAt' | 'type'> & {
       type: 'text' | 'link';
     }
   >;
@@ -107,56 +135,87 @@ export interface GithubShowDocV100 {
   rows: Array<Omit<GithubShowRow, 'output' | 'values'>>;
 }
 
-/** 把 v1.3.0 旧文档升级到 v1.4.0:自定义列补 hiddenInDisplay:false。 */
+/** 空墓碑 —— 旧文档迁移 / 新文档初始化共用。 */
+export function emptyTombstones(): GithubShowTombstones {
+  return { rows: {}, columns: {} };
+}
+
+/** 把 v1.4.0 旧文档升级到 v1.5.0:列补 updatedAt(= createdAt),文档补空墓碑。 */
+export function migrateDocV140(old: GithubShowDocV140): GithubShowDoc {
+  return {
+    meta: {
+      ...old.meta,
+      schemaVersion: '1.5.0',
+      updatedAt: old.meta.updatedAt,
+    },
+    columns: old.columns.map((c) => ({ ...c, updatedAt: c.createdAt })),
+    rows: old.rows,
+    tombstones: emptyTombstones(),
+  };
+}
+
+/** 把 v1.3.0 旧文档升级到 v1.5.0:自定义列补 updatedAt / hiddenInDisplay,文档补空墓碑。 */
 export function migrateDocV130(old: GithubShowDocV130): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.4.0',
-      updatedAt: Date.now(),
+      schemaVersion: '1.5.0',
+      updatedAt: old.meta.updatedAt,
     },
-    columns: old.columns.map((c) => ({ ...c, hiddenInDisplay: false })),
+    columns: old.columns.map((c) => ({
+      ...c,
+      updatedAt: c.createdAt,
+      hiddenInDisplay: false,
+    })),
     rows: old.rows,
+    tombstones: emptyTombstones(),
   };
 }
 
-/** 把 v1.2.0 旧文档升级到 v1.4.0:demoUrl 字段更名为 output + 列补 hiddenInDisplay。 */
+/** 把 v1.2.0 旧文档升级到 v1.5.0:demoUrl → output + 列补 updatedAt / hiddenInDisplay。 */
 export function migrateDocV120(old: GithubShowDocV120): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.4.0',
-      updatedAt: Date.now(),
+      schemaVersion: '1.5.0',
+      updatedAt: old.meta.updatedAt,
     },
-    columns: old.columns.map((c) => ({ ...c, hiddenInDisplay: false })),
+    columns: old.columns.map((c) => ({
+      ...c,
+      updatedAt: c.createdAt,
+      hiddenInDisplay: false,
+    })),
     rows: old.rows.map(({ demoUrl, ...rest }) => ({ ...rest, output: demoUrl })),
+    tombstones: emptyTombstones(),
   };
 }
 
-/** 把 v1.1.0 旧文档升级到 v1.4.0:link 列收敛为 text + demoUrl 更名为 output。 */
+/** 把 v1.1.0 旧文档升级到 v1.5.0:link 列收敛为 text + demoUrl 更名为 output。 */
 export function migrateDocV110(old: GithubShowDocV110): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.4.0',
-      updatedAt: Date.now(),
+      schemaVersion: '1.5.0',
+      updatedAt: old.meta.updatedAt,
     },
     columns: old.columns.map((c) => ({
       ...c,
       type: c.type === 'link' ? 'text' : c.type,
+      updatedAt: c.createdAt,
       hiddenInDisplay: false,
     })),
     rows: old.rows.map(({ demoUrl, ...rest }) => ({ ...rest, output: demoUrl })),
+    tombstones: emptyTombstones(),
   };
 }
 
-/** 把 v1.0.0 旧文档升级到 v1.4.0:补 output / values / columns。 */
+/** 把 v1.0.0 旧文档升级到 v1.5.0:补 output / values / columns / tombstones。 */
 export function migrateDocV100(old: GithubShowDocV100): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.4.0',
-      updatedAt: Date.now(),
+      schemaVersion: '1.5.0',
+      updatedAt: old.meta.updatedAt,
     },
     columns: [],
     rows: old.rows.map((r) => ({
@@ -164,6 +223,7 @@ export function migrateDocV100(old: GithubShowDocV100): GithubShowDoc {
       output: '',
       values: {},
     })),
+    tombstones: emptyTombstones(),
   };
 }
 
@@ -171,12 +231,13 @@ export function migrateDocV100(old: GithubShowDocV100): GithubShowDoc {
 export function emptyDoc(authorEmail = '', now = Date.now()): GithubShowDoc {
   return {
     meta: {
-      schemaVersion: '1.4.0',
+      schemaVersion: '1.5.0',
       createdAt: now,
       updatedAt: now,
       authorEmail,
     },
     columns: [],
     rows: [],
+    tombstones: emptyTombstones(),
   };
 }

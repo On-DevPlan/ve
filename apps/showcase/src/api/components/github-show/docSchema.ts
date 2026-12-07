@@ -1,11 +1,19 @@
 // apps/showcase/src/api/components/github-show/docSchema.ts
 //
-// Zod 校验 GithubShowDoc 的 load / save 边界 + v1.0.0 ~ v1.3.0 → v1.4.0 迁移。
+// Zod 校验 GithubShowDoc 的 load / save 边界 + v1.0.0 ~ v1.4.0 → v1.5.0 迁移。
 // 防止 KV 里读到脏数据(手改 / 旧版本 / 部分写入)时把 UI 打崩。
 
 import { z } from 'zod';
 import type { GithubShowDoc } from './types';
-import { emptyDoc, migrateDocV100, migrateDocV110, migrateDocV120, migrateDocV130 } from './types';
+import {
+  emptyDoc,
+  emptyTombstones,
+  migrateDocV100,
+  migrateDocV110,
+  migrateDocV120,
+  migrateDocV130,
+  migrateDocV140,
+} from './types';
 
 const rowSchema = z.object({
   id: z.string().min(1),
@@ -19,13 +27,36 @@ const rowSchema = z.object({
   updatedAt: z.number(),
 });
 
-const columnSchema = z.object({
+const columnV150Schema = z.object({
   id: z.string().min(1),
   title: z.string(),
   type: z.enum(['text', 'multi-select', 'number']),
   createdAt: z.number(),
+  updatedAt: z.number(),
   hiddenInDisplay: z.boolean(),
 });
+
+const tombstonesSchema = z.object({
+  rows: z.record(z.string(), z.number()),
+  columns: z.record(z.string(), z.number()),
+});
+
+const metaV150Schema = z.object({
+  schemaVersion: z.literal('1.5.0'),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  authorEmail: z.string(),
+});
+
+const docV150Schema = z.object({
+  meta: metaV150Schema,
+  columns: z.array(columnV150Schema),
+  rows: z.array(rowSchema),
+  // 容错:个别早期 1.5 文档可能没带 tombstones(例如手工写入),补空对象
+  tombstones: tombstonesSchema.optional().transform((t) => t ?? emptyTombstones()),
+});
+
+const columnV140Schema = columnV150Schema.omit({ updatedAt: true });
 
 const docV140Schema = z.object({
   meta: z.object({
@@ -34,11 +65,11 @@ const docV140Schema = z.object({
     updatedAt: z.number(),
     authorEmail: z.string(),
   }),
-  columns: z.array(columnSchema),
+  columns: z.array(columnV140Schema),
   rows: z.array(rowSchema),
 });
 
-const columnV130Schema = columnSchema.omit({ hiddenInDisplay: true });
+const columnV130Schema = columnV140Schema.omit({ hiddenInDisplay: true });
 
 const docV130Schema = z.object({
   meta: z.object({
@@ -108,16 +139,23 @@ const docV100Schema = z.object({
 
 /**
  * 解析 + 迁移一个未知的 KV 值。
- * - 合法 v1.4.0 → 原样返回
- * - 合法 v1.3.0 → 迁移到 v1.4.0(列补 hiddenInDisplay:false)
- * - 合法 v1.2.0 → 迁移到 v1.4.0(demoUrl 更名为 output + 列补 hiddenInDisplay)
- * - 合法 v1.1.0 → 迁移到 v1.4.0(link 列收敛为 text + demoUrl → output)
- * - 合法 v1.0.0 → 迁移到 v1.4.0(补 output / values / columns)
+ * - 合法 v1.5.0 → 原样返回
+ * - 合法 v1.4.0 → 迁移到 v1.5.0(列补 updatedAt,文档补空墓碑)
+ * - 合法 v1.3.0 → 迁移到 v1.5.0(列补 updatedAt / hiddenInDisplay)
+ * - 合法 v1.2.0 → 迁移到 v1.5.0(demoUrl 更名为 output + 列补字段)
+ * - 合法 v1.1.0 → 迁移到 v1.5.0(link 列收敛为 text + demoUrl → output)
+ * - 合法 v1.0.0 → 迁移到 v1.5.0(补 output / values / columns / tombstones)
  * - 其它(脏数据 / 非 JSON)→ 空文档兜底,不抛异常
  */
 export function parseDoc(raw: unknown): GithubShowDoc {
+  const v15 = docV150Schema.safeParse(raw);
+  if (v15.success) {
+    // transform 的产物类型比 GithubShowDoc 宽(optional → default),断言安全
+    return v15.data as GithubShowDoc;
+  }
+
   const v14 = docV140Schema.safeParse(raw);
-  if (v14.success) return v14.data;
+  if (v14.success) return migrateDocV140(v14.data);
 
   const v13 = docV130Schema.safeParse(raw);
   if (v13.success) return migrateDocV130(v13.data);

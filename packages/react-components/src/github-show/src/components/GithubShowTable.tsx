@@ -8,6 +8,7 @@
 // 样式统一 sl-gh- 前缀 + --sl-* token。
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import type { GithubShowColumn, GithubShowRow } from '@api/components/github-show/types';
 import { deriveRepoName, displayLinkText } from '../utils/repo';
 import LinkCell from './LinkCell';
@@ -102,12 +103,25 @@ function GithubShowTable({
   }
 
   return (
-    <div
-      className="sl-gh-table"
-      role="table"
-      aria-label="GitHub 项目数据库"
-      style={{ '--sl-gh-custom-cols': columns.length } as CSSProperties}
-    >
+    // 外层 wrap 负责滚动(横向 + 纵向):这样表头 position:sticky 才能真正吸在
+    // 滚动容器顶部。直接在 .sl-gh-table 上 overflow-x:auto 会让它自身成为滚动容器,
+    // 而它高度随内容,竖向永远不滚动,sticky 就失效了。
+    <div className="sl-gh-tablewrap">
+      <div
+        className="sl-gh-table"
+        role="table"
+        aria-label="GitHub 项目数据库"
+        // 列数动态拼接成完整 track 列表。不要用 repeat(var(--n), 160px):
+        // 自定义列为 0 时 var 展开成 repeat(0, …),整条 grid-template-columns
+        // 会被判为非法并丢弃,表格退化成单列(真实浏览器验证发现)。
+        style={
+          {
+            gridTemplateColumns: `300px 170px minmax(200px, 1fr) minmax(200px, 1fr) 160px ${columns
+              .map(() => '160px')
+              .join(' ')} 96px`,
+          } as CSSProperties
+        }
+      >
       <div className="sl-gh-head" role="row">
         <div className="sl-gh-cell sl-gh-cell--url" role="columnheader" title="粘贴 GitHub 仓库链接,点击可打开">
           GitHub 链接
@@ -151,7 +165,7 @@ function GithubShowTable({
             data-row-id={row.id}
             onKeyDown={(e) => handleRowKeyDown(e)}
           >
-            <div className="sl-gh-cell sl-gh-cell--url" role="cell">
+            <div className="sl-gh-cell sl-gh-cell--url" role="cell" data-label="GitHub 链接">
               <LinkCell
                 value={row.repoUrl}
                 placeholder="https://github.com/…"
@@ -161,7 +175,7 @@ function GithubShowTable({
                 onCommit={(v) => handleRepoUrlCommit(row, v)}
               />
             </div>
-            <div className="sl-gh-cell sl-gh-cell--name" role="cell">
+            <div className="sl-gh-cell sl-gh-cell--name" role="cell" data-label="项目名">
               <input
                 className="sl-gh-input"
                 value={row.name}
@@ -170,7 +184,7 @@ function GithubShowTable({
                 onChange={(e) => onUpdateRow(row.id, { name: e.target.value })}
               />
             </div>
-            <div className="sl-gh-cell sl-gh-cell--highlights" role="cell">
+            <div className="sl-gh-cell sl-gh-cell--highlights" role="cell" data-label="亮点">
               <AutoTextarea
                 value={row.highlights}
                 placeholder="技术亮点、难点与成果…"
@@ -178,7 +192,7 @@ function GithubShowTable({
                 onChange={(v) => onUpdateRow(row.id, { highlights: v })}
               />
             </div>
-            <div className="sl-gh-cell sl-gh-cell--insights" role="cell">
+            <div className="sl-gh-cell sl-gh-cell--insights" role="cell" data-label="启发">
               <AutoTextarea
                 value={row.insights}
                 placeholder="做这件事的收获、可复用的思路…"
@@ -186,7 +200,7 @@ function GithubShowTable({
                 onChange={(v) => onUpdateRow(row.id, { insights: v })}
               />
             </div>
-            <div className="sl-gh-cell sl-gh-cell--demo" role="cell">
+            <div className="sl-gh-cell sl-gh-cell--demo" role="cell" data-label="产出">
               <AutoTextarea
                 value={row.output}
                 placeholder="可选:产出 / 成果链接或说明,含 http 自动可点…"
@@ -199,6 +213,7 @@ function GithubShowTable({
                 className={`sl-gh-cell sl-gh-cell--custom${c.type === 'multi-select' ? ' is-multi' : ''}${c.type === 'number' ? ' is-num' : ''}`}
                 role="cell"
                 key={c.id}
+                data-label={c.title}
               >
                 {c.type === 'multi-select' ? (
                   <MultiSelectCell
@@ -222,7 +237,7 @@ function GithubShowTable({
                 )}
               </div>
             ))}
-            <div className="sl-gh-cell sl-gh-cell--ops" role="cell">
+            <div className="sl-gh-cell sl-gh-cell--ops" role="cell" data-label="操作">
               <div className="sl-gh-ops">
                 <button
                   type="button"
@@ -232,7 +247,7 @@ function GithubShowTable({
                   disabled={isFirst}
                   onClick={() => onMoveRow(row.id, -1)}
                 >
-                  ↑
+                  <ChevronUp size={15} strokeWidth={2} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -242,7 +257,7 @@ function GithubShowTable({
                   disabled={isLast}
                   onClick={() => onMoveRow(row.id, 1)}
                 >
-                  ↓
+                  <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -259,7 +274,7 @@ function GithubShowTable({
                     }
                   }}
                 >
-                  {confirming ? '?' : '×'}
+                  {confirming ? '?' : <Trash2 size={14} strokeWidth={2} aria-hidden="true" />}
                 </button>
               </div>
             </div>
@@ -267,9 +282,11 @@ function GithubShowTable({
         );
       })}
 
-      <button type="button" className="sl-gh-add-row" onClick={onAddRow}>
-        ＋ 添加一行
-      </button>
+        <button type="button" className="sl-gh-add-row" onClick={onAddRow}>
+          <Plus size={14} strokeWidth={2} aria-hidden="true" />
+          添加一行
+        </button>
+      </div>
     </div>
   );
 }

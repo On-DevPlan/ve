@@ -39,7 +39,7 @@ export class PublicGithubShowStore {
 
   /** 公开分享模式只读。任何写入调用都会被外层 hook 的 readOnly 守卫拦截,
    *  此处再兜一道抛错,防止误用(避免静默丢写)。 */
-  async save(): Promise<void> {
+  async save(): Promise<GithubShowDoc> {
     throw new Error('公开分享模式只读,不能保存');
   }
 }

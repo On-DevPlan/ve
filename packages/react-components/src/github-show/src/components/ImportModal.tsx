@@ -7,6 +7,7 @@
 // 上方粘贴框即可批量导入。亮点 / 启发留给用户自填。
 
 import { useEffect, useRef, useState } from 'react';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 import { parseImportToml, type GithubShowImportParseResult } from '../engine/import-parser';
 import { FORMAT_PROMPT, buildGhReposPrompt, type GhPromptOptions } from '../engine/import-prompts';
 import { SharedMount } from '@/shared/components/runtime/SharedMount';
@@ -51,22 +52,18 @@ export default function ImportModal({ onImport, columns, onClose }: Props) {
   const [formatCopied, setFormatCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      // 卸载时清掉复制反馈 timer,避免对已卸载组件 setState
-      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
-    };
-  }, [onClose]);
+  // 卸载时清掉复制反馈 timer,避免对已卸载组件 setState
+  useEffect(() => () => {
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+  }, []);
 
   function handleClose() {
     if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
     onClose();
   }
+
+  // 焦点圈定 + Esc + 焦点归还(见 hooks/useDialogA11y)
+  const dialogRef = useDialogA11y<HTMLDivElement>(handleClose);
 
   // 实时解析(粘贴模式)
   function handleTextChange(val: string) {
@@ -159,10 +156,12 @@ export default function ImportModal({ onImport, columns, onClose }: Props) {
       }}
     >
       <div
+        ref={dialogRef}
         className="sl-gh-modal sl-gh-modal--wide"
         role="dialog"
         aria-modal="true"
         aria-label="导入 GitHub 项目"
+        tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="sl-gh-modal__head">

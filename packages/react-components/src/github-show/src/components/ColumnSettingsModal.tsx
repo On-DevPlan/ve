@@ -5,8 +5,9 @@
 // 内建列(GitHub 链接 / 项目名 / 亮点 / 启发)固定,不在此管理;
 // 产出是内建可选文本列(可修改 / 清空),不在此管理。
 
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useState } from 'react';
 import type { GithubShowColumn, GithubShowColumnType } from '@api/components/github-show/types';
+import { useDialogA11y } from '../hooks/useDialogA11y';
 
 export interface ColumnSettingsModalProps {
   columns: GithubShowColumn[];
@@ -36,14 +37,8 @@ export default function ColumnSettingsModal({
 }: ColumnSettingsModalProps) {
   const [draftTitle, setDraftTitle] = useState('');
   const [draftType, setDraftType] = useState<GithubShowColumnType>('text');
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // 焦点圈定 + Esc + 焦点归还(见 hooks/useDialogA11y)
+  const dialogRef = useDialogA11y<HTMLDivElement>(onClose);
 
   function submit() {
     const title = draftTitle.trim();
@@ -61,10 +56,12 @@ export default function ColumnSettingsModal({
       }}
     >
       <div
+        ref={dialogRef}
         className="sl-gh-modal"
         role="dialog"
         aria-modal="true"
         aria-label="列设置"
+        tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="sl-gh-modal__head">

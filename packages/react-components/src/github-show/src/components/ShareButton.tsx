@@ -15,6 +15,7 @@
 //   - 复制走 navigator.clipboard + execCommand fallback(对齐 PublicShareBanner)
 
 import { useEffect, useRef, useState } from 'react';
+import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
 import { kvV1Service, userV1Service, ApiError } from '@api/services';
 import { buildShareUrl } from '../utils/shareLink';
 
@@ -52,6 +53,27 @@ export default function ShareButton({ ready = true }: ShareButtonProps) {
   // 上一次成功的 groupId:popover 关掉再开时复用,避免每次都重新拉 userV1Service。
   const cachedGroupIdRef = useRef<number | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  // 弹层定位交给 floating-ui:窗口窄 / 靠近右边缘时自动翻转 + 平移,
+  // 不再用 CSS absolute 硬贴右下角(手机上会被视口裁掉)。
+  useEffect(() => {
+    if (!open) return;
+    const trigger = triggerRef.current;
+    const popover = popoverRef.current;
+    if (!trigger || !popover) return;
+    const update = () => {
+      void computePosition(trigger, popover, {
+        placement: 'bottom-end',
+        middleware: [offset(6), flip({ padding: 8 }), shift({ padding: 8 })],
+      }).then(({ x, y }) => {
+        popover.style.left = `${x}px`;
+        popover.style.top = `${y}px`;
+      });
+    };
+    update();
+    return autoUpdate(trigger, popover, update);
+  }, [open]);
 
   // click-outside dismiss:弹层打开时挂全局监听,点非弹层区域关掉。
   useEffect(() => {
@@ -190,6 +212,7 @@ export default function ShareButton({ ready = true }: ShareButtonProps) {
   return (
     <div className="sl-gh-share">
       <button
+        ref={triggerRef}
         type="button"
         className={`sl-gh-btn sl-gh-btn--ghost${isPublic ? ' sl-gh-btn--public' : ''}`}
         onClick={handleClickButton}

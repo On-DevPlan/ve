@@ -8,6 +8,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@floating-ui/dom": "1.8.0",
     "@mkkellogg/gaussian-splats-3d": "^0.4.7",
     "@remotion/player": "4.0.505",
     "@remotion/transitions": "4.0.505",
@@ -16,6 +17,7 @@
     "echarts": "^5.5.0",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
+    "lucide-react": "1.88.0",
     "perfect-freehand": "^1.2.3",
     "react": "^19.0.0",
     "react-colorful": "^5.6.1",
