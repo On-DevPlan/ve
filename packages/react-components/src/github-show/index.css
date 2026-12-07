@@ -224,6 +224,41 @@
   cursor: pointer;
 }
 .sl-gh-pill__btn:hover { background: rgba(23, 127, 55, 0.08); }
+.sl-gh-pill__time {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.sl-gh-pill__sync {
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--sl-gh-radius-ctl, 8px);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.75;
+}
+.sl-gh-pill__sync:hover { opacity: 1; background: rgba(23, 127, 55, 0.08); }
+
+/* 多端合并轻提示:一条细带,不打断编辑 */
+.sl-gh-mergebar {
+  padding: 4px 16px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--sl-color-primary, #177f37);
+  background: var(--sl-color-primary-soft, rgba(23, 127, 55, 0.08));
+  border-bottom: 1px solid var(--sl-color-hair, rgba(17, 18, 20, 0.14));
+  animation: sl-gh-fade-in 0.18s ease-out;
+}
+@keyframes sl-gh-fade-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 手机端展示页排序栏(桌面端表头可点,不需要这条) */
+.sl-gh-dsortbar { display: none; }
 
 /* ===== 表格 =====
    grid track 由 CSS 变量 + 一个弹性 track 驱动(v1.6.10):
@@ -1111,9 +1146,10 @@ body.is-dragging * {
 /* v1.6.22:--public 柠黄样式统一声明在按钮段(见 .sl-gh-btn--public),
    此处不再重复(旧浅蓝样式已移除)。 */
 .sl-gh-share__popover {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  /* 坐标由 floating-ui 计算(viewport 坐标) */
+  position: fixed;
+  left: 0;
+  top: 0;
   z-index: 30;
   width: 360px;
   max-width: calc(100vw - 24px);
@@ -2174,6 +2210,9 @@ body.is-dragging * {
      —— 分页条已有「共 N 条」),给操作行腾出整行宽度,登录态 6 个控件也放得下。 */
   .sl-gh-meta { display: none; }
   .sl-gh-pill { order: 1; padding: 2px 5px; gap: 4px; }
+  /* 窄屏只保留「已同步 + 刷新」,时间点隐藏(完整时间在 title 里) */
+  .sl-gh-pill__time { display: none; }
+  .sl-gh-pill__sync { padding: 0 4px; }
   .sl-gh-viewswitch { order: 2; margin-left: auto; }
   .sl-gh-search { order: 3; flex: 1 1 100%; min-width: 0; }
   .sl-gh-share { order: 4; }
@@ -2234,15 +2273,19 @@ body.is-dragging * {
      这是移动端的标准浮层形态。 */
   .sl-gh-modal__backdrop { padding: 12px; }
   .sl-gh-modal { max-height: 85dvh; }
-  .sl-gh-share__popover {
-    position: fixed;
-    top: auto;
-    right: 12px;
-    bottom: 12px;
-    left: 12px;
-    width: auto;
-    max-width: none;
+  /* 展示页排序栏:表头在手机上隐藏,用一条紧凑排序栏保留排序能力 */
+  .sl-gh-dsortbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0 0;
   }
+  .sl-gh-dsortbar__label {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--sl-color-text-tertiary, #9aa0a8);
+  }
+  .sl-gh-dsortbar .sl-gh-select { flex: 1; min-width: 0; }
 
   /* ── 编辑表卡片化:单列 grid,列头隐藏,逐格堆叠 ── */
   .sl-gh-table {

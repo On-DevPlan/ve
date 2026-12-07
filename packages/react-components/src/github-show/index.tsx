@@ -181,8 +181,11 @@ export default function GithubShow() {
               status={store.status}
               syncStatus={store.syncStatus}
               isLoggedIn={store.isLoggedIn}
+              lastSyncedAt={store.lastSyncedAt}
               onLogin={loginModal.open}
               onRetry={store.retrySave}
+              onSyncNow={store.syncNow}
+              onReload={store.reload}
             />
           )}
           {/* 公开分享入口:登录态 + 非公开模式下挂载,弹层管理可见性 + 复制链接。
@@ -238,6 +241,13 @@ export default function GithubShow() {
         </div>
       </header>
 
+      {/* 其它设备的修改被合并进来时的轻提示(4s 自动消失),不打断编辑 */}
+      {store.mergeNotice && (
+        <div className="sl-gh-mergebar" role="status" aria-live="polite">
+          已合并其它设备的 {store.mergeNotice.count} 项修改
+        </div>
+      )}
+
       {store.status === 'loading' ? (
         <div className="sl-gh-empty">
           <p className="sl-gh-empty__title">加载中…</p>
@@ -248,8 +258,15 @@ export default function GithubShow() {
           <p className="sl-gh-empty__desc">
             {store.readOnly
               ? '该链接对应的分享可能尚未公开(visibility=private)、已过期,或群组 ID 不存在。'
-              : '请稍后重试。'}
+              : '云端数据读取失败(网络或服务异常)。为避免用空数据覆盖,当前不会自动保存。'}
           </p>
+          {!store.readOnly && (
+            <div className="sl-gh-empty__actions">
+              <button type="button" className="sl-gh-btn sl-gh-btn--primary" onClick={store.reload}>
+                重新加载
+              </button>
+            </div>
+          )}
         </div>
       ) : view === 'display' ? (
         <DisplayView

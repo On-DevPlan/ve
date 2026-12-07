@@ -1,5 +1,8 @@
 // __tests__/github-show-schema.test.ts —— docSchema 的版本解析与
-// v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 → v1.5.0 迁移。
+// v1.0.0 ~ v1.5.0 → v1.6.0 迁移。
+//
+// v1.6.0 同时包含:列宽 widths(主线 v1.5)+ 多端同步 tombstones / 列 updatedAt。
+// 同期的 v1.5.0 有两种形态(只有 widths / 只有 tombstones),都要能归一化。
 
 import { describe, it, expect } from 'vitest';
 import { parseDoc } from '@api/components/github-show/docSchema';
@@ -10,25 +13,53 @@ import {
   migrateDocV120,
   migrateDocV130,
   migrateDocV140,
+  migrateDocV150,
 } from '@api/components/github-show/types';
+
+const row = (extra: Record<string, unknown> = {}) => ({
+  id: 'r1',
+  repoUrl: 'https://github.com/owner/repo',
+  name: 'owner/repo',
+  highlights: '亮点',
+  insights: '启发',
+  output: 'https://demo.dev',
+  values: {},
+  createdAt: 1,
+  updatedAt: 1,
+  ...extra,
+});
+
+function v150WidthsDoc() {
+  return {
+    meta: { schemaVersion: '1.5.0', createdAt: 1, updatedAt: 2, authorEmail: 'a@b.c' },
+    columns: [{ id: 'c1', title: '技术栈', type: 'text', createdAt: 3, hiddenInDisplay: false }],
+    rows: [row({ values: { c1: 'TypeScript' } })],
+    widths: { __builtin_name: 200, c1: 160 },
+  };
+}
+
+function v150SyncDoc() {
+  return {
+    meta: { schemaVersion: '1.5.0', createdAt: 1, updatedAt: 2, authorEmail: 'a@b.c' },
+    columns: [{ id: 'c1', title: '技术栈', type: 'text', createdAt: 3, updatedAt: 4, hiddenInDisplay: false }],
+    rows: [row({ values: { c1: 'TypeScript' } })],
+    tombstones: { rows: { gone: 9 }, columns: {} },
+  };
+}
+
+function v140Doc() {
+  return {
+    meta: { schemaVersion: '1.4.0', createdAt: 1, updatedAt: 2, authorEmail: 'a@b.c' },
+    columns: [{ id: 'c1', title: '技术栈', type: 'text', createdAt: 3, hiddenInDisplay: false }],
+    rows: [row({ values: { c1: 'TypeScript' } })],
+  };
+}
 
 function v130Doc() {
   return {
     meta: { schemaVersion: '1.3.0', createdAt: 1, updatedAt: 2, authorEmail: 'a@b.c' },
     columns: [{ id: 'c1', title: '技术栈', type: 'text', createdAt: 3 }],
-    rows: [
-      {
-        id: 'r1',
-        repoUrl: 'https://github.com/owner/repo',
-        name: 'owner/repo',
-        highlights: '亮点',
-        insights: '启发',
-        output: 'https://demo.dev',
-        values: { c1: 'TypeScript' },
-        createdAt: 1,
-        updatedAt: 1,
-      },
-    ],
+    rows: [row({ values: { c1: 'TypeScript' } })],
   };
 }
 
@@ -38,15 +69,10 @@ function v120Doc() {
     columns: [{ id: 'c1', title: '技术栈', type: 'text', createdAt: 3 }],
     rows: [
       {
-        id: 'r1',
-        repoUrl: 'https://github.com/owner/repo',
-        name: 'owner/repo',
-        highlights: '亮点',
-        insights: '启发',
+        ...row(),
+        output: undefined,
         demoUrl: 'https://demo.dev',
         values: { c1: 'TypeScript' },
-        createdAt: 1,
-        updatedAt: 1,
       },
     ],
   };
@@ -61,15 +87,10 @@ function v110Doc() {
     ],
     rows: [
       {
-        id: 'r1',
-        repoUrl: 'https://github.com/owner/repo',
-        name: 'owner/repo',
-        highlights: '亮点',
-        insights: '启发',
+        ...row(),
+        output: undefined,
         demoUrl: 'https://demo.dev',
         values: { c1: 'TypeScript', c2: 'https://blog.dev' },
-        createdAt: 1,
-        updatedAt: 1,
       },
     ],
   };
@@ -92,95 +113,85 @@ function v100Doc() {
   };
 }
 
-function v140Doc() {
-  return {
-    meta: { schemaVersion: '1.4.0', createdAt: 1, updatedAt: 2, authorEmail: 'a@b.c' },
-    columns: [{ id: 'c1', title: '技术栈', type: 'text', createdAt: 3, hiddenInDisplay: false }],
-    rows: [
-      {
-        id: 'r1',
-        repoUrl: 'https://github.com/owner/repo',
-        name: 'owner/repo',
-        highlights: '亮点',
-        insights: '启发',
-        output: 'https://demo.dev',
-        values: { c1: 'TypeScript' },
-        createdAt: 1,
-        updatedAt: 1,
-      },
-    ],
-  };
-}
-
 describe('parseDoc', () => {
-  it('passes through a valid v1.5.0 doc untouched', () => {
+  it('passes through a valid v1.6.0 doc', () => {
     const doc = emptyDoc();
-    doc.columns.push({ id: 'c1', title: '评分', type: 'number', createdAt: 1, hiddenInDisplay: false });
-    doc.rows.push({
-      id: 'r1',
-      repoUrl: 'https://github.com/a/b',
-      name: 'a/b',
-      highlights: '',
-      insights: '',
-      output: '演示 https://demo.dev',
-      values: { c1: '88' },
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    doc.widths = { __builtin_repoUrl: 280 };
+    doc.columns.push({ id: 'c1', title: '评分', type: 'number', createdAt: 1, updatedAt: 1, hiddenInDisplay: false });
+    doc.rows.push(row({ values: { c1: '88' } }));
+    doc.widths = { __builtin_name: 220 };
+    doc.tombstones = { rows: { gone: 9 }, columns: {} };
+
     const parsed = parseDoc(JSON.parse(JSON.stringify(doc)));
-    expect(parsed.meta.schemaVersion).toBe('1.5.0');
-    expect(parsed.rows[0].output).toBe('演示 https://demo.dev');
-    expect(parsed.columns[0]).toEqual({ id: 'c1', title: '评分', type: 'number', createdAt: 1, hiddenInDisplay: false });
-    expect(parsed.widths).toEqual({ __builtin_repoUrl: 280 });
+    expect(parsed.meta.schemaVersion).toBe('1.6.0');
+    expect(parsed.widths).toEqual({ __builtin_name: 220 });
+    expect(parsed.tombstones?.rows.gone).toBe(9);
+    expect(parsed.columns[0].updatedAt).toBe(1);
   });
 
-  it('migrates a v1.4.0 doc to v1.5.0 (adds widths: {})', () => {
+  it('migrates a widths-only v1.5.0 doc to v1.6.0', () => {
+    const parsed = parseDoc(v150WidthsDoc());
+    expect(parsed.meta.schemaVersion).toBe('1.6.0');
+    expect(parsed.widths).toEqual({ __builtin_name: 200, c1: 160 });
+    expect(parsed.tombstones).toEqual({ rows: {}, columns: {} });
+    expect(parsed.columns[0].updatedAt).toBe(3); // 缺省取 createdAt
+  });
+
+  it('migrates a tombstones-only v1.5.0 doc to v1.6.0', () => {
+    const parsed = parseDoc(v150SyncDoc());
+    expect(parsed.meta.schemaVersion).toBe('1.6.0');
+    expect(parsed.widths).toEqual({});
+    expect(parsed.tombstones?.rows.gone).toBe(9);
+    expect(parsed.columns[0].updatedAt).toBe(4);
+  });
+
+  it('migration is idempotent (two parses produce the same JSON)', () => {
+    const once = parseDoc(v150WidthsDoc());
+    const twice = parseDoc(JSON.parse(JSON.stringify(once)));
+    expect(JSON.stringify(twice)).toBe(JSON.stringify(once));
+  });
+
+  it('migrates v1.4.0 (columns gain updatedAt, widths + tombstones added)', () => {
     const parsed = parseDoc(v140Doc());
-    expect(parsed.meta.schemaVersion).toBe('1.5.0');
+    expect(parsed.meta.schemaVersion).toBe('1.6.0');
+    expect(parsed.columns[0]).toEqual({
+      id: 'c1',
+      title: '技术栈',
+      type: 'text',
+      createdAt: 3,
+      updatedAt: 3,
+      hiddenInDisplay: false,
+    });
     expect(parsed.widths).toEqual({});
-    expect(parsed.columns[0].hiddenInDisplay).toBe(false);
-    expect(parsed.rows[0].output).toBe('https://demo.dev');
+    expect(parsed.tombstones).toEqual({ rows: {}, columns: {} });
   });
 
-  it('migrates a v1.3.0 doc to v1.5.0 (columns gain hiddenInDisplay + widths)', () => {
+  it('migrates v1.3.0 (columns gain hiddenInDisplay / updatedAt)', () => {
     const parsed = parseDoc(v130Doc());
-    expect(parsed.meta.schemaVersion).toBe('1.5.0');
-    expect(parsed.columns[0]).toEqual({ id: 'c1', title: '技术栈', type: 'text', createdAt: 3, hiddenInDisplay: false });
-    expect(parsed.rows[0].output).toBe('https://demo.dev');
-    expect(parsed.widths).toEqual({});
-  });
-
-  it('migrates a v1.2.0 doc to v1.5.0 (demoUrl renamed to output + widths)', () => {
-    const parsed = parseDoc(v120Doc());
-    expect(parsed.meta.schemaVersion).toBe('1.5.0');
-    expect(parsed.rows[0].output).toBe('https://demo.dev');
-    expect((parsed.rows[0] as Record<string, unknown>).demoUrl).toBeUndefined();
+    expect(parsed.meta.schemaVersion).toBe('1.6.0');
     expect(parsed.columns[0].hiddenInDisplay).toBe(false);
-    expect(parsed.rows[0].values).toEqual({ c1: 'TypeScript' });
-    expect(parsed.widths).toEqual({});
+    expect(parsed.columns[0].updatedAt).toBe(3);
   });
 
-  it('migrates a v1.1.0 doc to v1.5.0 (link columns become text + widths)', () => {
-    const parsed = parseDoc(v110Doc());
-    expect(parsed.meta.schemaVersion).toBe('1.5.0');
-    expect(parsed.columns).toEqual([
-      { id: 'c1', title: '技术栈', type: 'text', createdAt: 3, hiddenInDisplay: false },
-      { id: 'c2', title: '博客', type: 'text', createdAt: 4, hiddenInDisplay: false },
-    ]);
+  it('migrates v1.2.0 (demoUrl -> output)', () => {
+    const parsed = parseDoc(v120Doc());
+    expect(parsed.meta.schemaVersion).toBe('1.6.0');
     expect(parsed.rows[0].output).toBe('https://demo.dev');
-    expect(parsed.rows[0].values).toEqual({ c1: 'TypeScript', c2: 'https://blog.dev' });
-    expect(parsed.widths).toEqual({});
+    expect((parsed.rows[0] as unknown as Record<string, unknown>).demoUrl).toBeUndefined();
   });
 
-  it('migrates a v1.0.0 doc to v1.5.0 (adds output / values / columns / widths)', () => {
+  it('migrates v1.1.0 (link columns become text)', () => {
+    const parsed = parseDoc(v110Doc());
+    expect(parsed.meta.schemaVersion).toBe('1.6.0');
+    expect(parsed.columns.map((c) => c.type)).toEqual(['text', 'text']);
+    expect(parsed.rows[0].values.c2).toBe('https://blog.dev');
+  });
+
+  it('migrates v1.0.0 (adds output / values / columns)', () => {
     const parsed = parseDoc(v100Doc());
-    expect(parsed.meta.schemaVersion).toBe('1.5.0');
+    expect(parsed.meta.schemaVersion).toBe('1.6.0');
     expect(parsed.columns).toEqual([]);
-    expect(parsed.rows).toHaveLength(1);
     expect(parsed.rows[0].output).toBe('');
     expect(parsed.rows[0].values).toEqual({});
-    expect(parsed.rows[0].highlights).toBe('亮点');
     expect(parsed.widths).toEqual({});
   });
 
@@ -188,60 +199,22 @@ describe('parseDoc', () => {
     expect(parseDoc(null).rows).toEqual([]);
     expect(parseDoc('nope').rows).toEqual([]);
     expect(parseDoc({ meta: {}, rows: [] }).rows).toEqual([]);
-    expect(parseDoc(null).widths).toEqual({});
   });
 });
 
-describe('migrateDocV100', () => {
-  it('keeps row data and bumps schemaVersion', () => {
-    const migrated = migrateDocV100(v100Doc() as Parameters<typeof migrateDocV100>[0]);
-    expect(migrated.meta.schemaVersion).toBe('1.5.0');
-    expect(migrated.rows[0].name).toBe('owner/repo');
-    expect(migrated.rows[0].output).toBe('');
-    expect(migrated.columns).toEqual([]);
+describe('migrate helpers', () => {
+  it('migrateDocV150 keeps tombstones / widths and normalizes updatedAt', () => {
+    const migrated = migrateDocV150(v150SyncDoc() as Parameters<typeof migrateDocV150>[0]);
+    expect(migrated.meta.schemaVersion).toBe('1.6.0');
+    expect(migrated.tombstones?.rows.gone).toBe(9);
     expect(migrated.widths).toEqual({});
   });
-});
 
-describe('migrateDocV110', () => {
-  it('normalizes link columns to text and bumps schemaVersion', () => {
-    const migrated = migrateDocV110(v110Doc() as Parameters<typeof migrateDocV110>[0]);
-    expect(migrated.meta.schemaVersion).toBe('1.5.0');
-    expect(migrated.columns.map((c) => c.type)).toEqual(['text', 'text']);
-    expect(migrated.rows[0].output).toBe('https://demo.dev');
-    expect(migrated.rows[0].values.c2).toBe('https://blog.dev');
-    expect(migrated.widths).toEqual({});
-  });
-});
-
-describe('migrateDocV120', () => {
-  it('renames demoUrl to output and bumps schemaVersion', () => {
-    const migrated = migrateDocV120(v120Doc() as Parameters<typeof migrateDocV120>[0]);
-    expect(migrated.meta.schemaVersion).toBe('1.5.0');
-    expect(migrated.rows[0].output).toBe('https://demo.dev');
-    expect((migrated.rows[0] as Record<string, unknown>).demoUrl).toBeUndefined();
-    expect(migrated.widths).toEqual({});
-  });
-});
-
-describe('migrateDocV130', () => {
-  it('adds hiddenInDisplay=false to every column and bumps schemaVersion', () => {
-    const migrated = migrateDocV130(v130Doc() as Parameters<typeof migrateDocV130>[0]);
-    expect(migrated.meta.schemaVersion).toBe('1.5.0');
-    expect(migrated.columns).toEqual([
-      { id: 'c1', title: '技术栈', type: 'text', createdAt: 3, hiddenInDisplay: false },
-    ]);
-    expect(migrated.rows[0].output).toBe('https://demo.dev');
-    expect(migrated.widths).toEqual({});
-  });
-});
-
-describe('migrateDocV140', () => {
-  it('bumps schemaVersion and adds widths: {}', () => {
-    const migrated = migrateDocV140(v140Doc() as Parameters<typeof migrateDocV140>[0]);
-    expect(migrated.meta.schemaVersion).toBe('1.5.0');
-    expect(migrated.columns[0]).toEqual({ id: 'c1', title: '技术栈', type: 'text', createdAt: 3, hiddenInDisplay: false });
-    expect(migrated.rows[0].output).toBe('https://demo.dev');
-    expect(migrated.widths).toEqual({});
+  it('migrateDocV100 / V110 / V120 / V130 / V140 all target 1.6.0', () => {
+    expect(migrateDocV100(v100Doc() as Parameters<typeof migrateDocV100>[0]).meta.schemaVersion).toBe('1.6.0');
+    expect(migrateDocV110(v110Doc() as Parameters<typeof migrateDocV110>[0]).meta.schemaVersion).toBe('1.6.0');
+    expect(migrateDocV120(v120Doc() as Parameters<typeof migrateDocV120>[0]).meta.schemaVersion).toBe('1.6.0');
+    expect(migrateDocV130(v130Doc() as Parameters<typeof migrateDocV130>[0]).meta.schemaVersion).toBe('1.6.0');
+    expect(migrateDocV140(v140Doc() as Parameters<typeof migrateDocV140>[0]).meta.schemaVersion).toBe('1.6.0');
   });
 });

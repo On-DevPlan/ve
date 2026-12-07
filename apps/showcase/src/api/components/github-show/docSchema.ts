@@ -1,17 +1,19 @@
 // apps/showcase/src/api/components/github-show/docSchema.ts
 //
-// Zod 校验 GithubShowDoc 的 load / save 边界 + v1.0.0 ~ v1.4.0 → v1.5.0 迁移。
+// Zod 校验 GithubShowDoc 的 load / save 边界 + v1.0.0 ~ v1.5.0 → v1.6.0 迁移。
 // 防止 KV 里读到脏数据(手改 / 旧版本 / 部分写入)时把 UI 打崩。
 
 import { z } from 'zod';
 import type { GithubShowDoc } from './types';
 import {
   emptyDoc,
+  emptyTombstones,
   migrateDocV100,
   migrateDocV110,
   migrateDocV120,
   migrateDocV130,
   migrateDocV140,
+  migrateDocV150,
 } from './types';
 
 const rowSchema = z.object({
@@ -26,16 +28,41 @@ const rowSchema = z.object({
   updatedAt: z.number(),
 });
 
-const columnSchema = z.object({
+const tombstonesSchema = z.object({
+  rows: z.record(z.string(), z.number()),
+  columns: z.record(z.string(), z.number()),
+});
+
+const widthsSchema = z.record(z.string(), z.number());
+
+// ── v1.6.0(当前形态): widths + tombstones + 列 updatedAt ──────────────
+const columnV160Schema = z.object({
   id: z.string().min(1),
   title: z.string(),
   type: z.enum(['text', 'multi-select', 'number']),
   createdAt: z.number(),
+  // 顺序与 migrateDocV150 的 {...c, updatedAt} 保持一致,保证「迁移 -> 再解析」
+  // 的 JSON 完全稳定(多端轮询靠 JSON 比较判断远端是否变化)。
   hiddenInDisplay: z.boolean(),
+  updatedAt: z.number().optional(),
 });
 
-/** v1.5.0 当前形态:顶层 widths: Record<columnId, px>。
- *  用 .default({}) 兼容外部手填漏字段的场景(老 1.5 doc 缺 widths 时不会炸)。 */
+const docV160Schema = z.object({
+  meta: z.object({
+    schemaVersion: z.literal('1.6.0'),
+    createdAt: z.number(),
+    updatedAt: z.number(),
+    authorEmail: z.string(),
+  }),
+  columns: z.array(columnV160Schema),
+  rows: z.array(rowSchema),
+  widths: widthsSchema.optional().transform((w) => w ?? {}),
+  tombstones: tombstonesSchema.optional().transform((t) => t ?? emptyTombstones()),
+});
+
+// ── v1.5.0:两个并行形态(widths 列宽版 / tombstones 同步版)──────────────
+const columnV150Schema = columnV160Schema;
+
 const docV150Schema = z.object({
   meta: z.object({
     schemaVersion: z.literal('1.5.0'),
@@ -43,12 +70,12 @@ const docV150Schema = z.object({
     updatedAt: z.number(),
     authorEmail: z.string(),
   }),
-  columns: z.array(columnSchema),
+  columns: z.array(columnV150Schema),
   rows: z.array(rowSchema),
-  widths: z.record(z.string(), z.number()).default({}),
+  widths: widthsSchema.optional(),
+  tombstones: tombstonesSchema.optional(),
 });
 
-/** v1.4.0 输入校验:无 widths(升级时由 migrateDocV140 补 {} 默认值)。 */
 const docV140Schema = z.object({
   meta: z.object({
     schemaVersion: z.literal('1.4.0'),
@@ -56,11 +83,11 @@ const docV140Schema = z.object({
     updatedAt: z.number(),
     authorEmail: z.string(),
   }),
-  columns: z.array(columnSchema),
+  columns: z.array(columnV150Schema.omit({ updatedAt: true })),
   rows: z.array(rowSchema),
 });
 
-const columnV130Schema = columnSchema.omit({ hiddenInDisplay: true });
+const columnV130Schema = columnV150Schema.omit({ hiddenInDisplay: true, updatedAt: true });
 
 const docV130Schema = z.object({
   meta: z.object({
@@ -75,8 +102,6 @@ const docV130Schema = z.object({
 
 const rowV120Schema = rowSchema.omit({ output: true }).extend({ demoUrl: z.string() });
 
-const columnV120Schema = columnV130Schema;
-
 const docV120Schema = z.object({
   meta: z.object({
     schemaVersion: z.literal('1.2.0'),
@@ -84,7 +109,7 @@ const docV120Schema = z.object({
     updatedAt: z.number(),
     authorEmail: z.string(),
   }),
-  columns: z.array(columnV120Schema),
+  columns: z.array(columnV130Schema),
   rows: z.array(rowV120Schema),
 });
 
@@ -95,8 +120,6 @@ const columnV110Schema = z.object({
   createdAt: z.number(),
 });
 
-const rowV110Schema = rowV120Schema;
-
 const docV110Schema = z.object({
   meta: z.object({
     schemaVersion: z.literal('1.1.0'),
@@ -105,7 +128,7 @@ const docV110Schema = z.object({
     authorEmail: z.string(),
   }),
   columns: z.array(columnV110Schema),
-  rows: z.array(rowV110Schema),
+  rows: z.array(rowV120Schema),
 });
 
 const rowV100Schema = z.object({
@@ -130,17 +153,17 @@ const docV100Schema = z.object({
 
 /**
  * 解析 + 迁移一个未知的 KV 值。
- * - 合法 v1.5.0 → 原样返回(widths 缺省时 Zod .default({}) 兜底)
- * - 合法 v1.4.0 → 迁移到 v1.5.0(顶层补 widths: {})
- * - 合法 v1.3.0 → 迁移到 v1.5.0(列补 hiddenInDisplay:false + widths)
- * - 合法 v1.2.0 → 迁移到 v1.5.0(demoUrl 更名为 output + 列补 hiddenInDisplay + widths)
- * - 合法 v1.1.0 → 迁移到 v1.5.0(link 列收敛为 text + demoUrl → output + widths)
- * - 合法 v1.0.0 → 迁移到 v1.5.0(补 output / values / columns / widths)
+ * - 合法 v1.6.0 → 原样返回(补空 widths / tombstones)
+ * - 合法 v1.5.0(列宽版或同步版)→ 迁移到 v1.6.0(补齐缺失字段)
+ * - 合法 v1.4.0 ~ v1.0.0 → 迁移到 v1.6.0
  * - 其它(脏数据 / 非 JSON)→ 空文档兜底,不抛异常
  */
 export function parseDoc(raw: unknown): GithubShowDoc {
+  const v16 = docV160Schema.safeParse(raw);
+  if (v16.success) return v16.data as GithubShowDoc;
+
   const v15 = docV150Schema.safeParse(raw);
-  if (v15.success) return v15.data;
+  if (v15.success) return migrateDocV150(v15.data as Parameters<typeof migrateDocV150>[0]);
 
   const v14 = docV140Schema.safeParse(raw);
   if (v14.success) return migrateDocV140(v14.data);

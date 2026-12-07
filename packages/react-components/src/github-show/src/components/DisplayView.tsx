@@ -644,6 +644,34 @@ export default function DisplayView(props: DisplayViewProps) {
           {/* v1.6.19 提交统计表(表格 tab 顶部);v1.6.44 改左右两卡片 ——
               左热力图(限宽 ⇒ 整块变矮)/ 右文字统计,把高度让给下面的表格 */}
           <CommitStats doc={doc} publicParams={publicParams ?? null} variant="split" />
+
+          {/* 手机端表头隐藏,用一条紧凑排序栏保留排序能力(桌面端不显示) */}
+          <div className="sl-gh-dsortbar">
+            <label className="sl-gh-dsortbar__label" htmlFor="sl-gh-sort-select">排序</label>
+            <select
+              id="sl-gh-sort-select"
+              className="sl-gh-select"
+              value={sort.key}
+              onChange={(e) => setSort({ key: e.target.value, dir: sort.dir })}
+            >
+              <option value="order">默认顺序</option>
+              <option value="name">项目名</option>
+              <option value="highlights">亮点</option>
+              <option value="insights">启发</option>
+              {visibleColumns.map((c) => (
+                <option key={c.id} value={c.id}>{c.title}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="sl-gh-btn sl-gh-btn--ghost"
+              onClick={() => setSort((prev) => ({ ...prev, dir: prev.dir === 1 ? -1 : 1 }))}
+              aria-label={sort.dir === 1 ? '切换为降序' : '切换为升序'}
+            >
+              {sort.dir === 1 ? '升序' : '降序'}
+            </button>
+          </div>
+
           <div className="sl-gh-dtable-wrap" ref={wrapRef} onScroll={syncHscroll}>
         <table
           className="sl-gh-dtable"

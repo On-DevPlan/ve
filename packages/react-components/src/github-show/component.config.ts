@@ -7,8 +7,8 @@ export default {
   id: 'github-show',
   name: 'GithubShow',
   title: 'GitHub 项目展示',
-  description: 'Notion 式数据库表格:记录 GitHub 项目链接、亮点与开发启发;支持文本/多选列扩展,编辑/展示双视图,展示视图带统计图表与 PDF 下载。',
-  version: '1.6.0',
+  description: 'Notion 式数据库表格:记录 GitHub 项目链接、亮点与开发启发;支持文本/多选列扩展、列宽拖拽、编辑/展示双视图、统计图表与 PDF 下载;登录后多端自动合并同步。',
+  version: '1.7.0',
   framework: 'react',
   entry: './index.tsx',
   platform: 'both',
@@ -21,5 +21,9 @@ export default {
   isolation: { mode: 'shadow-dom' },
   theme: { mode: 'css-variables', namespace: 'sl' },
   capabilities: { fullscreen: true, fullscreenMode: 'viewport', resizable: false },
-  dependencies: [{ name: 'echarts', version: '^5.5.0', sharing: 'host' }],
+  dependencies: [
+    { name: 'echarts', version: '^5.5.0', sharing: 'host' },
+    // 分享弹层定位:随组件打包(sharing=component),不要求宿主提供
+    { name: '@floating-ui/dom', version: '^1.8.0', sharing: 'component' },
+  ],
 } satisfies ComponentConfig;

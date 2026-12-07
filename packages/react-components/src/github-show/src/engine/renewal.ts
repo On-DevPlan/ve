@@ -168,7 +168,9 @@ async function probeSkips(opts: {
     for (const [key, ms] of m) if (!probed.has(key)) probed.set(key, ms);
   }
 
-  const checkedAt = Date.now();
+  // 用编排入口注入的 now(而不是墙钟):所有续期判定必须共享同一个时钟,
+  // 否则测试固定时间时 checkedAt 会跑到 7 天跳过天花板之外,所有仓库都被判"过期"。
+  const checkedAt = now;
   const skipped: string[] = [];
   const toFetch: string[] = [];
   for (const full of due) {
