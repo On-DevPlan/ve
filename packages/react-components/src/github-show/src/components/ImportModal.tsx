@@ -17,6 +17,8 @@ export interface ImportStats {
   rowsAdded: number;
   columnsCreated: number;
   rowsSkipped: number;
+  activityDays: number;
+  linksAdded: number;
   errors: string[];
 }
 
@@ -138,14 +140,18 @@ export default function ImportModal({ onImport, columns, onClose }: Props) {
   }
 
   function handleConfirm() {
-    if (!parseResult || parseResult.projects.length === 0) return;
+    if (!parseResult) return;
+    if (parseResult.projects.length === 0 && Object.keys(parseResult.activity).length === 0 && parseResult.links.length === 0) return;
     setResultSummary(onImport(parseResult));
   }
 
   const projectCount = parseResult?.projects.length ?? 0;
   const forkCount = parseResult?.projects.filter((p) => p.isFork).length ?? 0;
+  const activityCount = Object.keys(parseResult?.activity ?? {}).length;
+  const linkCount = parseResult?.links.length ?? 0;
   const hasErrors = (parseResult?.errors.length ?? 0) > 0;
-  const isValid = projectCount > 0;
+  // 允许「只导入贡献热力图 / 主页链接」,不强制有项目
+  const isValid = projectCount > 0 || activityCount > 0 || linkCount > 0;
 
   return (
     <div
@@ -235,6 +241,16 @@ export default function ImportModal({ onImport, columns, onClose }: Props) {
                 ,新建 {pendingColumnCount(parseResult)} 列: {parseResult.pendingColumnTitles.join(' / ')}
               </span>
             )}
+            {activityCount > 0 && (
+              <span className="sl-gh-import__preview-newcols"> · {activityCount} 天贡献</span>
+            )}
+            {parseResult?.profile?.totalContributions !== undefined && (
+              <span> · 过去一年 {parseResult.profile.totalContributions} 次贡献</span>
+            )}
+            {parseResult?.profile?.totalCommits !== undefined && (
+              <span> · 总 commits {parseResult.profile.totalCommits}</span>
+            )}
+            {linkCount > 0 && <span> · {linkCount} 个主页链接</span>}
             {forkCount > 0 && (
               <span className="sl-gh-import__preview-warn">,{forkCount} 个 fork 仓库</span>
             )}
@@ -340,6 +356,8 @@ export default function ImportModal({ onImport, columns, onClose }: Props) {
         {resultSummary && (
           <div className="sl-gh-import__result">
             导入完成: 新增 {resultSummary.rowsAdded} 行,新建 {resultSummary.columnsCreated} 列
+            {resultSummary.activityDays > 0 && `,${resultSummary.activityDays} 天贡献`}
+            {resultSummary.linksAdded > 0 && `,${resultSummary.linksAdded} 个主页链接`}
             {resultSummary.rowsSkipped > 0 && `,跳过已存在 ${resultSummary.rowsSkipped} 行`}
             {resultSummary.errors.length > 0 && (
               <div className="sl-gh-import__result-warn">

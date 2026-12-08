@@ -2,7 +2,7 @@
 
 GitHub 项目展示数据库 —— Notion/Feishu 式表格,给面试官看项目介绍与开发启发(减少用人成本)。
 
-## 功能(v1.7.0)
+## 功能(v1.8.0)
 
 - **双视图**:编辑视图(维护数据)/ 展示视图(给面试官看),顶栏一键切换,记忆上次选择
 - **数据库表格**:第一列 GitHub 链接,后续列:项目名 / 亮点 / 启发 / 产出(可选文本列)+ 自定义列,全部内联可编辑
@@ -22,6 +22,8 @@ GitHub 项目展示数据库 —— Notion/Feishu 式表格,给面试官看项�
 - **删除墓碑(v1.7.0)**:删除行/列写入 `tombstones`,离线设备重新上线不会把已删内容合并回来(墓碑保留 30 天)
 - **自动拉取(v1.7.0)**:窗口重新可见 / 获得焦点 / 每 20s 轮询 / 同源标签页 BroadcastChannel;顶栏「已同步 HH:MM」旁可手动同步,保存失败保留重试入口
 - **游客接管(v1.7.0)**:未登录数据在本机 localStorage,登录后与云端合并上传,成功后清本地游客副本
+- **贡献热力图(TOML,v1.8.0)**:复制「gh 提示词」让 AI 在本机调用 gh 采集全部仓库与每日贡献,生成 TOML 粘贴导入;渲染 GitHub 主页同款的 53 周 × 7 天热力图 + 总贡献 / 总 commits,不再在网页里填 token,也不由组件自动抓 GitHub
+- **头部主页链接(v1.8.0)**:顶栏可放多个可点击的 GitHub / 个人主页链接(`doc.links`),支持编辑;公开分享页只读展示
 - **公开分享 URL**(2026-09 起):URL 带 `?groupId=N[&key=...]` 时进入只读分享模式,任何人(匿名)都能看别人公开的 github-show,详情见下文
 - **删除两步确认**:`×` → `?` → 删除,避免误删
 - **列宽可拖拽(v1.5.0)**:编辑视图与展示视图的每个表头(亮点/启发自适应列与操作列除外)右侧 6px 透明 hover 区,鼠标拖动调节该列宽;两视图共享同一份列宽;松手后 600ms 内 debounce 持久化到 doc;最小 80px,超出容器时表格自动横向滚动
@@ -88,10 +90,23 @@ https://<host>/components/github-show?groupId=42&key=my-cover
 
 ### 文件格式
 
-只认 `[[projects]]` 表数组(必须复数),UTF-8 编码:
+支持四个顶层结构(可同时出现),UTF-8 编码:
 
 ```toml
-[[projects]]
+[profile]                                    # 可选:总贡献 / 总 commits
+login = "octocat"
+total_contributions = 1280                   # 过去一年贡献(与 GitHub 主页一致)
+total_commits = 2460                         # 所有仓库默认分支的全历史提交数
+
+[[activity]]                                 # 可选:每日贡献(热力图数据)
+date = "2026-12-07"                          # YYYY-MM-DD
+count = 3
+
+[[links]]                                    # 可选:头部可点击的主页链接(可多个)
+label = "GitHub"
+url = "https://github.com/octocat"
+
+[[projects]]                                 # 项目行(可多条)
 repo_url = "https://github.com/vuejs/core"   # 必填;缺失整条跳过
 name = "vuejs/core"                          # 可选;省略时自动从链接解析 owner/repo
 highlights = ""                              # 可选;亮点(建议留空,导入后自填)
@@ -107,8 +122,11 @@ visibility = "公开"                          # 任意其它 key = 自定义文
 - **增量合并**:与现有行按归一化链接去重,已存在的跳过并在结果里计数
 - **自动建列**:TOML 里的未知 key(如 `visibility`)若与现有自定义列同名则直接填值,
   否则自动新建文本列;解析预览会提示「新建 K 列: 列名列表」
+- **统计与链接**:`[[activity]]` 按日期覆盖同日、保留旧日期;`[profile]` 的总贡献 / 总 commits 覆盖旧值;
+  `[[links]]` 按 url 去重追加
 - **解析警告**不阻断导入:文件内重复链接保留首条、`is_fork` 值非布尔忽略、
-  无法解析的行 / 缺 `repo_url` 的项目进错误明细(展示前 10 条)
+  非法日期 / 非 http 链接忽略;无法解析的行 / 缺 `repo_url` 的项目进错误明细(展示前 10 条)
+- **允许只导入统计**:没有 `[[projects]]` 时,只导入热力图 / 主页链接也可以
 
 ### gh CLI 提示词(快速导入仓库)
 
@@ -122,8 +140,12 @@ fork 排除/包含、可见性 全部/仅公开)+ **「复制 gh 提示词」** 
    - `gh auth status` 确认登录(未登录提示 `gh auth login`)
    - `gh api user --jq .login` 取用户名 → `gh repo list` 按 cutoff 过滤 `pushedAt`
      (组织范围时额外遍历 `gh api user/orgs`)
-   - 输出本组件可导入的 TOML(亮点 / 启发留空占位,visibility 转成中文「公开/私有」列)
-3. 把 agent 输出的 TOML 粘贴回弹窗上方 → 预览 → 确认导入 → 表格中自填亮点 / 启发
+   - 用 GraphQL `contributionsCollection` 拉最近 12 个月每日贡献 + 总贡献(与主页热力图同口径)
+   - 对每个仓库查 `defaultBranchRef.target.history.totalCount`,求和得到总 commits
+   - 输出本组件可导入的 TOML:`[profile]` + `[[activity]]` + `[[links]]` + `[[projects]]`
+     (亮点 / 启发留空占位,visibility 转成中文「公开/私有」列)
+3. 把 agent 输出的 TOML 粘贴回弹窗上方 → 预览 → 确认导入 → 热力图 / 头部链接立即出现,
+   表格中的亮点 / 启发稍后自填
 
 弹窗底部折叠区提供完整 **TOML 格式说明** 与 **「复制格式提示词」** 按钮(发给 AI 生成合规
 TOML,适合手工整理仓库清单的场景)。
@@ -131,7 +153,7 @@ TOML,适合手工整理仓库清单的场景)。
 公开分享模式(URL 带 `?groupId=`)下导入按钮与弹窗整体隐藏,`importProjects` 内部再兜底
 返回只读错误(双保险)。
 
-## 数据模型(v1.6.0)
+## 数据模型(v1.7.0)
 
 ```ts
 interface GithubShowColumn {
@@ -147,6 +169,19 @@ interface GithubShowColumn {
 //   __builtin_insights | __builtin_output
 // 自定义列用 c.id。
 
+interface GithubShowLink {          // v1.7.0:头部可点击外链
+  label: string;
+  url: string;
+}
+
+interface GithubShowActivity {      // v1.7.0:TOML 导入的贡献快照
+  login?: string;
+  totalContributions?: number;      // 过去一年贡献(GitHub 主页口径)
+  totalCommits?: number;            // 所有仓库默认分支全历史提交总数
+  daily: Record<string, number>;    // 'YYYY-MM-DD' → 当日贡献数
+  updatedAt?: number;
+}
+
 interface GithubShowRow {
   id: string;
   repoUrl: string;         // GitHub 仓库链接(第一列)
@@ -160,14 +195,14 @@ interface GithubShowRow {
 }
 ```
 
-整份 `GithubShowDoc { meta, columns[], rows[], widths, tombstones }` 序列化为一个 JSON,存 `kvV1` 单 key
+整份 `GithubShowDoc { meta, columns[], rows[], widths, tombstones, links, activity }` 序列化为一个 JSON,存 `kvV1` 单 key
 (模型二 single-blob,不传 groupId,后端走 caller default_group_id),与 shortcut-library /
 color-studio 同范式。`widths: Record<columnId, px>` 持久化列宽(5 个内建列用 `__builtin_*` id,
 自定义列用 `c.id`);`tombstones` 记录已删除行/列的时间,列上的 `updatedAt` 是列级 LWW 依据。
 
-schema 版本:v1.6.0 = 列宽 + 多端同步合并形态。同一时期两条并行分支都写过 `1.5.0`
-(一条带 widths、一条带 tombstones),读取时统一归一化到 1.6.0;v1.4.0 及更早版本自动迁移
-(补 `widths: {}` / `tombstones` / 列 `updatedAt`)。
+schema 版本:v1.7.0 = 列宽 + 多端同步 + TOML 统计/链接。v1.6.0 及更早文档读取时自动迁移
+(补 `links: []` / `activity: { daily: {} }`);同一时期两条并行分支都写过 `1.5.0`
+(一条带 widths、一条带 tombstones),读取时统一归一化到 1.7.0。
 v1.3.0 补 `hiddenInDisplay:false`;
 v1.2.0 的 `demoUrl` 字段更名为 `output`(线上地址列 → 产出列);
 v1.1.0 的 link 列收敛为 text(自动渲染 http 等价);v1.0.0 补 output / values / columns。
@@ -198,19 +233,21 @@ src/
   utils/repo.ts            # GitHub 链接解析 + http 链接/文本拆分纯函数
   utils/tags.ts            # 多选值序列化 / 解析纯函数
   engine/stats.ts          # 展示统计纯函数(指标 + 图表数据)
+  engine/activity.ts       # 贡献热力图纯函数(53 周网格 / 连续天数 / 年度汇总)
   (合并引擎在宿主 api 层:apps/showcase/src/api/components/github-show/merge.ts)
-  engine/import-parser.ts  # TOML 导入解析器(零依赖,[[projects]] 子集)
+  engine/import-parser.ts  # TOML 导入解析器(零依赖,profile/activity/links/projects 子集)
   engine/import-prompts.ts # 格式说明提示词 + gh CLI 盘点提示词生成
   engine/printDoc.ts       # PDF 导出内容生成(纯函数,可单测)
   engine/exportPdf.ts      # PDF 直接下载(html2canvas + jsPDF 分页)
   engine/print.ts          # iframe 打印(降级路径)
   components/GithubShowTable.tsx    # 编辑视图表格
-  components/DisplayView.tsx        # 展示视图(统计 + 图表 + 只读表格 + 导出)
+  components/DisplayView.tsx        # 展示视图(贡献热力图 + 图表 + 只读表格 + 导出)
   components/ImportModal.tsx        # TOML 批量导入弹窗(粘贴/文件 + gh 提示词一键复制)
   components/ColumnSettingsModal.tsx # 列扩展弹窗(类型选择 + CRUD + 展示页显示开关)
   components/LinkCell.tsx           # 可点击跳转的链接单元格
   components/MultiSelectCell.tsx    # 多选列 chip 编辑器
   components/NumberCell.tsx         # 数字列输入单元格
+  components/ProfileLinks.tsx       # 头部主页链接(多个、可编辑、点击跳转)
   components/SyncPill.tsx           # 同步状态条
   components/PublicShareBanner.tsx  # 公开分享模式顶部 banner
 ```

@@ -63,7 +63,7 @@ describe('createGithubShowStore', () => {
     const { createGithubShowStore } = await loadModule();
     const doc = await createGithubShowStore().load();
     expect(doc.rows).toEqual([]);
-    expect(doc.meta.schemaVersion).toBe('1.6.0');
+    expect(doc.meta.schemaVersion).toBe('1.7.0');
   });
 
   it('load throws on a transport / server error instead of returning an empty doc', async () => {
@@ -77,11 +77,11 @@ describe('createGithubShowStore', () => {
     const remote = buildDoc({
       columns: [],
       rows: [makeRow('remote', 'remote-row', 100)],
-      meta: { schemaVersion: '1.6.0', createdAt: 1, updatedAt: 100, authorEmail: 'a@b.c' },
+      meta: { schemaVersion: '1.7.0', createdAt: 1, updatedAt: 100, authorEmail: 'a@b.c' },
     });
     const local = buildDoc({
       rows: [makeRow('local', 'local-row', 200)],
-      meta: { schemaVersion: '1.6.0', createdAt: 1, updatedAt: 200, authorEmail: 'a@b.c' },
+      meta: { schemaVersion: '1.7.0', createdAt: 1, updatedAt: 200, authorEmail: 'a@b.c' },
     });
 
     const requests: Array<{ method: string; body: unknown }> = [];

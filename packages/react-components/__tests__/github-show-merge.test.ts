@@ -45,7 +45,7 @@ function doc(
 ): GithubShowDoc {
   return {
     meta: {
-      schemaVersion: '1.6.0',
+      schemaVersion: '1.7.0',
       createdAt: 1,
       updatedAt: 1,
       authorEmail: 'a@b.c',
@@ -55,6 +55,7 @@ function doc(
     rows,
     widths: {},
     tombstones,
+    links: [],
   };
 }
 
@@ -210,6 +211,39 @@ describe('mergeDocs', () => {
     expect(two).toBe(one);
   });
 
+  it('unions header links by url and takes the newer activity snapshot', () => {
+    const local = doc([], [], { updatedAt: 10 });
+    local.links = [{ label: 'GitHub-old', url: 'https://github.com/me' }];
+    local.activity = { daily: { '2026-01-01': 1 }, updatedAt: 10 };
+
+    const remote = doc([], [], { updatedAt: 20 });
+    remote.links = [
+      { label: 'GitHub', url: 'https://github.com/me' },
+      { label: 'Blog', url: 'https://me.dev' },
+    ];
+    remote.activity = {
+      daily: { '2026-01-01': 2, '2026-01-02': 3 },
+      totalCommits: 99,
+      updatedAt: 20,
+    };
+
+    const { doc: merged } = mergeDocs(local, remote, { now: NOW });
+    expect(merged.links).toEqual([
+      { label: 'GitHub', url: 'https://github.com/me' },
+      { label: 'Blog', url: 'https://me.dev' },
+    ]);
+    expect(merged.activity?.daily).toEqual({ '2026-01-01': 2, '2026-01-02': 3 });
+    expect(merged.activity?.totalCommits).toBe(99);
+  });
+
+  it('keeps activity when only one side has imported it', () => {
+    const local = doc([], [], { updatedAt: 10 });
+    local.activity = { daily: { '2026-01-01': 4 }, updatedAt: 10 };
+    const remote = doc([], [], { updatedAt: 20 });
+    const { doc: merged } = mergeDocs(local, remote, { now: NOW });
+    expect(merged.activity?.daily['2026-01-01']).toBe(4);
+  });
+
   it('merges meta timestamps (min createdAt / max updatedAt / authorEmail fallback)', () => {
     const local = doc([], [], { createdAt: 100, updatedAt: 200, authorEmail: '' });
     const remote = doc([], [], { createdAt: 50, updatedAt: 300, authorEmail: 'r@b.c' });
@@ -226,6 +260,16 @@ describe('helpers', () => {
     expect(hasContent(emptyDoc())).toBe(false);
     expect(hasContent(doc([row('a')]))).toBe(true);
     expect(hasContent(doc([], [col('c1')]))).toBe(true);
+  });
+
+  it('hasContent counts links / activity-only docs (guest imported just the heatmap)', () => {
+    const withLink = doc([], []);
+    withLink.links = [{ label: 'GitHub', url: 'https://github.com/me' }];
+    expect(hasContent(withLink)).toBe(true);
+
+    const withActivity = doc([], []);
+    withActivity.activity = { daily: { '2026-12-07': 1 } };
+    expect(hasContent(withActivity)).toBe(true);
   });
 
   it('hasContent counts tombstones (guest deleted everything before login)', () => {

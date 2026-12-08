@@ -18,7 +18,7 @@ describe('LocalGithubShowStore', () => {
     const store = new LocalGithubShowStore();
     const doc = await store.load();
     expect(doc.rows).toEqual([]);
-    expect(doc.meta.schemaVersion).toBe('1.6.0');
+    expect(doc.meta.schemaVersion).toBe('1.7.0');
   });
 
   it('round-trips save/load', async () => {

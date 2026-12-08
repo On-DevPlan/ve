@@ -242,6 +242,44 @@
 }
 .sl-gh-pill__sync:hover { opacity: 1; background: rgba(23, 127, 55, 0.08); }
 
+/* ===== 头部主页链接 ===== */
+.sl-gh-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sl-gh-linkchip {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  padding: 1px 8px;
+  border: 1px solid var(--sl-color-hair, rgba(17, 18, 20, 0.14));
+  border-radius: var(--sl-gh-radius-ctl, 3px);
+  color: var(--sl-color-primary, #177f37);
+  text-decoration: none;
+  white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sl-gh-linkchip:hover { background: rgba(23, 127, 55, 0.08); }
+.sl-gh-linkedit {
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  padding: 1px 7px;
+  border: 1px dashed var(--sl-color-hair, rgba(17, 18, 20, 0.2));
+  border-radius: var(--sl-gh-radius-ctl, 3px);
+  background: transparent;
+  color: var(--sl-color-text-tertiary, #9aa0a8);
+  cursor: pointer;
+}
+.sl-gh-linkedit:hover { color: var(--sl-color-primary, #177f37); border-color: var(--sl-color-primary, #177f37); }
+.sl-gh-linkrows { display: flex; flex-direction: column; gap: 8px; }
+.sl-gh-linkrow { display: flex; align-items: center; gap: 6px; }
+.sl-gh-linkrow__label { flex: 0 0 108px; }
+
 /* 多端合并轻提示:一条细带,不打断编辑 */
 .sl-gh-mergebar {
   padding: 4px 16px;
@@ -2209,6 +2247,8 @@ body.is-dragging * {
      搜索 basis 100% 强制独占一行;状态条并入标题行(窄屏隐掉「N 个项目」
      —— 分页条已有「共 N 条」),给操作行腾出整行宽度,登录态 6 个控件也放得下。 */
   .sl-gh-meta { display: none; }
+  .sl-gh-topbar__left { flex-wrap: wrap; }
+  .sl-gh-linkchip { max-width: 120px; }
   .sl-gh-pill { order: 1; padding: 2px 5px; gap: 4px; }
   /* 窄屏只保留「已同步 + 刷新」,时间点隐藏(完整时间在 title 里) */
   .sl-gh-pill__time { display: none; }

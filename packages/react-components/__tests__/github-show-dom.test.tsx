@@ -129,7 +129,7 @@ describe('GithubShow', () => {
     // 默认落在「表格」tab:工具栏 + 提交统计分栏 + 展示表
     let text = container.textContent ?? '';
     expect(text).toContain('导出 PDF');
-    expect(text).toContain('提交记录');
+    expect(text).toContain('贡献热力图');
     expect(container.querySelector('.sl-gh-gstat.is-split')).not.toBeNull();
     expect(container.querySelector('.sl-gh-gstat__textcard')).not.toBeNull();
     expect(container.querySelector<HTMLAnchorElement>('.sl-gh-dlink')?.getAttribute('target')).toBe(

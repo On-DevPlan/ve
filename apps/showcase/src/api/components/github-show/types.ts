@@ -16,6 +16,8 @@
 //   - v1.5.0(多端同步版本,同一时期并行开发):列 updatedAt + 文档 tombstones
 //   - v1.6.0:两条线合并 —— widths + tombstones + 列 updatedAt 同时存在;
 //     旧 v1.5.0 文档(无论带 widths 还是带 tombstones)读取时都归一化到 1.6.0。
+//   - v1.7.0:统计与链接也走 TOML —— doc.activity(每日贡献 / 总贡献 / 总 commits)
+//     + doc.links(头部可点击的多个个人主页);不再由组件自动抓 GitHub。
 //   - 整个文档序列化成一个 JSON blob,存单个 KV key('github-show')
 
 export type GithubShowColumnType = 'text' | 'multi-select' | 'number';
@@ -74,13 +76,38 @@ export interface GithubShowTombstones {
   columns: Record<string, number>;
 }
 
+/** 头部可点击的外部链接(多个 GitHub 主页 / 个人站点)。 */
+export interface GithubShowLink {
+  label: string;
+  url: string;
+}
+
+/**
+ * 贡献统计快照(v1.7.0,来自 TOML 导入,组件不再自动抓 GitHub)。
+ * daily 是 'YYYY-MM-DD' → 当日贡献数(与 GitHub 主页热力图同口径)。
+ */
+export interface GithubShowActivity {
+  login?: string;
+  /** 过去一年总贡献数(commits + PR + issue + review;GitHub 主页口径) */
+  totalContributions?: number;
+  /** 仓库默认分支的提交总数(全历史;由提示词统计后写入) */
+  totalCommits?: number;
+  daily: Record<string, number>;
+  /** 数据生成时间(导入时写入),多端合并按它取较新的一份 */
+  updatedAt?: number;
+}
+
+export function emptyActivity(): GithubShowActivity {
+  return { daily: {} };
+}
+
 export interface GithubShowDoc {
   meta: {
     /**
      * 1.6.0 = widths + tombstones + 列 updatedAt 的合并形态。
      * 保留 1.5.0 联合类型只为了读取同期的旧文档(两条并行分支都写过 1.5.0)。
      */
-    schemaVersion: '1.6.0' | '1.5.0';
+    schemaVersion: '1.7.0' | '1.6.0' | '1.5.0';
     createdAt: number;
     updatedAt: number;
     authorEmail: string;
@@ -95,11 +122,29 @@ export interface GithubShowDoc {
   widths?: Record<string, number>;
   /** 删除墓碑(多端合并用);旧文档读取时补空对象 */
   tombstones?: GithubShowTombstones;
+  /** 头部外链(GitHub 主页等);旧文档读取时补空数组 */
+  links?: GithubShowLink[];
+  /** 贡献统计快照(TOML 导入);旧文档读取时补空对象 */
+  activity?: GithubShowActivity;
 }
 
 /** 空墓碑 —— 旧文档迁移 / 新文档初始化共用。 */
 export function emptyTombstones(): GithubShowTombstones {
   return { rows: {}, columns: {} };
+}
+
+/** v1.6.0 旧文档(列宽 + 同步,无 links / activity)。 */
+export interface GithubShowDocV160 {
+  meta: {
+    schemaVersion: '1.6.0';
+    createdAt: number;
+    updatedAt: number;
+    authorEmail: string;
+  };
+  columns: Array<Omit<GithubShowColumn, 'updatedAt'> & { updatedAt?: number }>;
+  rows: GithubShowRow[];
+  widths?: Record<string, number>;
+  tombstones?: GithubShowTombstones;
 }
 
 /** v1.5.0 旧文档(两个并行形态:widths 列宽版 / tombstones 同步版)。 */
@@ -179,42 +224,59 @@ export interface GithubShowDocV100 {
   rows: Array<Omit<GithubShowRow, 'output' | 'values'>>;
 }
 
-/** 把 v1.5.0(两种形态)升级到 v1.6.0。 */
+/** 把 v1.6.0 升级到 v1.7.0:补 links / activity。 */
+export function migrateDocV160(old: GithubShowDocV160): GithubShowDoc {
+  return {
+    meta: { ...old.meta, schemaVersion: '1.7.0' },
+    columns: old.columns.map((c) => ({ ...c, updatedAt: c.updatedAt ?? c.createdAt })),
+    rows: old.rows,
+    widths: old.widths ?? {},
+    tombstones: old.tombstones ?? emptyTombstones(),
+    links: [],
+    activity: emptyActivity(),
+  };
+}
+
+/** 把 v1.5.0(两种形态)升级到 v1.7.0。 */
 export function migrateDocV150(old: GithubShowDocV150): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.6.0',
+      schemaVersion: '1.7.0',
       updatedAt: old.meta.updatedAt,
     },
     columns: old.columns.map((c) => ({ ...c, updatedAt: c.updatedAt ?? c.createdAt })),
     rows: old.rows,
     widths: old.widths ?? {},
     tombstones: old.tombstones ?? emptyTombstones(),
+    links: [],
+    activity: emptyActivity(),
   };
 }
 
-/** 把 v1.4.0 旧文档升级到 v1.6.0:列补 updatedAt,顶层补 widths / tombstones。 */
+/** 把 v1.4.0 旧文档升级到 v1.7.0:列补 updatedAt,顶层补 widths / tombstones。 */
 export function migrateDocV140(old: GithubShowDocV140): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.6.0',
+      schemaVersion: '1.7.0',
       updatedAt: old.meta.updatedAt,
     },
     columns: old.columns.map((c) => ({ ...c, updatedAt: c.createdAt })),
     rows: old.rows,
     widths: {},
     tombstones: emptyTombstones(),
+    links: [],
+    activity: emptyActivity(),
   };
 }
 
-/** 把 v1.3.0 旧文档升级到 v1.6.0:补 hiddenInDisplay / updatedAt / widths / tombstones。 */
+/** 把 v1.3.0 旧文档升级到 v1.7.0:补 hiddenInDisplay / updatedAt / widths / tombstones。 */
 export function migrateDocV130(old: GithubShowDocV130): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.6.0',
+      schemaVersion: '1.7.0',
       updatedAt: old.meta.updatedAt,
     },
     columns: old.columns.map((c) => ({
@@ -225,15 +287,17 @@ export function migrateDocV130(old: GithubShowDocV130): GithubShowDoc {
     rows: old.rows,
     widths: {},
     tombstones: emptyTombstones(),
+    links: [],
+    activity: emptyActivity(),
   };
 }
 
-/** 把 v1.2.0 旧文档升级到 v1.6.0:demoUrl → output + 列补字段。 */
+/** 把 v1.2.0 旧文档升级到 v1.7.0:demoUrl → output + 列补字段。 */
 export function migrateDocV120(old: GithubShowDocV120): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.6.0',
+      schemaVersion: '1.7.0',
       updatedAt: old.meta.updatedAt,
     },
     columns: old.columns.map((c) => ({
@@ -244,15 +308,17 @@ export function migrateDocV120(old: GithubShowDocV120): GithubShowDoc {
     rows: old.rows.map(({ demoUrl, ...rest }) => ({ ...rest, output: demoUrl })),
     widths: {},
     tombstones: emptyTombstones(),
+    links: [],
+    activity: emptyActivity(),
   };
 }
 
-/** 把 v1.1.0 旧文档升级到 v1.6.0:link 列收敛为 text + demoUrl 更名为 output。 */
+/** 把 v1.1.0 旧文档升级到 v1.7.0:link 列收敛为 text + demoUrl 更名为 output。 */
 export function migrateDocV110(old: GithubShowDocV110): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.6.0',
+      schemaVersion: '1.7.0',
       updatedAt: old.meta.updatedAt,
     },
     columns: old.columns.map((c) => ({
@@ -264,15 +330,17 @@ export function migrateDocV110(old: GithubShowDocV110): GithubShowDoc {
     rows: old.rows.map(({ demoUrl, ...rest }) => ({ ...rest, output: demoUrl })),
     widths: {},
     tombstones: emptyTombstones(),
+    links: [],
+    activity: emptyActivity(),
   };
 }
 
-/** 把 v1.0.0 旧文档升级到 v1.6.0:补 output / values / columns / widths / tombstones。 */
+/** 把 v1.0.0 旧文档升级到 v1.7.0:补 output / values / columns / widths / tombstones。 */
 export function migrateDocV100(old: GithubShowDocV100): GithubShowDoc {
   return {
     meta: {
       ...old.meta,
-      schemaVersion: '1.6.0',
+      schemaVersion: '1.7.0',
       updatedAt: old.meta.updatedAt,
     },
     columns: [],
@@ -283,6 +351,8 @@ export function migrateDocV100(old: GithubShowDocV100): GithubShowDoc {
     })),
     widths: {},
     tombstones: emptyTombstones(),
+    links: [],
+    activity: emptyActivity(),
   };
 }
 
@@ -290,7 +360,7 @@ export function migrateDocV100(old: GithubShowDocV100): GithubShowDoc {
 export function emptyDoc(authorEmail = '', now = Date.now()): GithubShowDoc {
   return {
     meta: {
-      schemaVersion: '1.6.0',
+      schemaVersion: '1.7.0',
       createdAt: now,
       updatedAt: now,
       authorEmail,
@@ -299,5 +369,7 @@ export function emptyDoc(authorEmail = '', now = Date.now()): GithubShowDoc {
     rows: [],
     widths: {},
     tombstones: emptyTombstones(),
+    links: [],
+    activity: emptyActivity(),
   };
 }

@@ -205,10 +205,33 @@ export function mergeDocs(
     if (liveWidthIds.has(id)) mergedWidths[id] = px;
   }
 
+  // ── 外链(按 url 去重,新文档优先)────────────────────
+  const mergedLinks: Array<{ label: string; url: string }> = [];
+  const seenUrls = new Set<string>();
+  for (const link of [...(first.links ?? []), ...(second.links ?? [])]) {
+    const url = (link.url ?? '').trim();
+    if (!url || seenUrls.has(url)) continue;
+    seenUrls.add(url);
+    mergedLinks.push({ label: link.label || url, url });
+  }
+
+  // ── 贡献快照(整份取较新;两边都有数据时按 updatedAt,平手取天数多的)──
+  const pickActivity = (a: GithubShowDoc['activity'], b: GithubShowDoc['activity']) => {
+    const aDays = Object.keys(a?.daily ?? {}).length;
+    const bDays = Object.keys(b?.daily ?? {}).length;
+    if (aDays === 0) return b;
+    if (bDays === 0) return a;
+    const ta = a?.updatedAt ?? 0;
+    const tb = b?.updatedAt ?? 0;
+    if (ta !== tb) return tb > ta ? b : a;
+    return bDays > aDays ? b : a;
+  };
+  const mergedActivity = pickActivity(local.activity, remote.activity);
+
   // ── meta ──────────────────────────────────────────────
   const merged: GithubShowDoc = {
     meta: {
-      schemaVersion: '1.6.0',
+      schemaVersion: '1.7.0',
       // 不要掺 now:合并结果必须稳定(同样的两份输入 -> 同样的输出),
       // 否则「合并 → 保存 → 再合并」可能因 createdAt 每次变化而无限重写。
       createdAt: (() => {
@@ -222,6 +245,8 @@ export function mergeDocs(
     rows: cleanedRows,
     widths: mergedWidths,
     tombstones,
+    links: mergedLinks,
+    activity: mergedActivity,
   };
 
   const stats = diffStats(local, merged);
@@ -267,7 +292,10 @@ function diffStats(local: GithubShowDoc, merged: GithubShowDoc): MergeStats {
 export function hasContent(doc: GithubShowDoc): boolean {
   if (doc.rows.length > 0 || doc.columns.length > 0) return true;
   const tombstones = tombstonesOf(doc);
-  return Object.keys(tombstones.rows).length > 0 || Object.keys(tombstones.columns).length > 0;
+  if (Object.keys(tombstones.rows).length > 0 || Object.keys(tombstones.columns).length > 0) return true;
+  // 只导入了热力图 / 主页链接(没有项目行)也算有内容 —— 否则游客登录时会丢。
+  if ((doc.links ?? []).length > 0) return true;
+  return Object.keys(doc.activity?.daily ?? {}).length > 0;
 }
 
 /** 合并统计是否值得提示用户(只算新增 / 修改 / 删除的条目数)。 */

@@ -35,7 +35,7 @@ export interface DisplayViewProps {
   widths: Record<string, number>;
   /** 公开分享模式(readOnly)下不可调列宽 */
   readOnly?: boolean;
-  /** 公开分享参数(?groupId=&key=);null = 编辑自己的文档。提交统计用它决定 KV 读法与续期资格 */
+  /** 公开分享参数(?groupId=&key=);null = 编辑自己的文档。v1.8 起展示层不再读它,保留字段兼容调用方 */
   publicParams?: { key: string; groupId: number } | null;
   /** 列宽变更回调(松手后调用一次) */
   onSetColumnWidth?: (colId: string, widthPx: number) => void;
@@ -172,7 +172,7 @@ type ColRefMap = Record<string, HTMLTableColElement | null>;
 export default function DisplayView(props: DisplayViewProps) {
   // readOnly 解构略过:v1.6.6 起公开分享模式(readOnly)也开放拖拽(会话级宽度),
   // 组件内不再读这个 prop;字段留在 props 接口里以免调用方(index.tsx)改动
-  const { doc, onGoEdit, widths, onSetColumnWidth, publicParams } = props;
+  const { doc, onGoEdit, widths, onSetColumnWidth } = props;
   const [sort, setSort] = useState<SortState>({ key: 'order', dir: 1 });
   const [exporting, setExporting] = useState(false);
   // ── 工具栏 tab(v1.6.3):表格(只读数据库表)/ 图表(统计卡 + ECharts),LS 记忆;
@@ -637,13 +637,13 @@ export default function DisplayView(props: DisplayViewProps) {
           </div>
 
           {/* v1.6.19 提交统计表(图表 tab 底部);v1.6.20 数据改走 KV 快照 */}
-          <CommitStats doc={doc} publicParams={publicParams ?? null} />
+          <CommitStats doc={doc} />
         </>
       ) : (
         <>
           {/* v1.6.19 提交统计表(表格 tab 顶部);v1.6.44 改左右两卡片 ——
               左热力图(限宽 ⇒ 整块变矮)/ 右文字统计,把高度让给下面的表格 */}
-          <CommitStats doc={doc} publicParams={publicParams ?? null} variant="split" />
+          <CommitStats doc={doc} variant="split" />
 
           {/* 手机端表头隐藏,用一条紧凑排序栏保留排序能力(桌面端不显示) */}
           <div className="sl-gh-dsortbar">

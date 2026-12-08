@@ -18,8 +18,8 @@
 //   - 保存策略:每次变更 600ms debounce 后整体写回;页面隐藏 / 关闭时 flush。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { GithubShowColumn, GithubShowDoc, GithubShowRow } from '@api/components/github-show/types';
-import { emptyDoc, emptyTombstones } from '@api/components/github-show/types';
+import type { GithubShowColumn, GithubShowDoc, GithubShowLink, GithubShowRow } from '@api/components/github-show/types';
+import { emptyActivity, emptyDoc, emptyTombstones } from '@api/components/github-show/types';
 import {
   createGithubShowStore,
   type GithubShowStoreLite,
@@ -62,6 +62,10 @@ export interface GithubShowImportStats {
   rowsAdded: number;
   columnsCreated: number;
   rowsSkipped: number;
+  /** 本次导入写入的每日贡献条数 */
+  activityDays: number;
+  /** 本次导入新增的头部链接数 */
+  linksAdded: number;
   errors: string[];
 }
 
@@ -701,6 +705,23 @@ export function useGithubShow() {
     [mutate, publicParams],
   );
 
+  /** 覆盖头部外链(ProfileLinks 编辑弹窗保存)。 */
+  const setLinks = useCallback(
+    (links: GithubShowLink[]) => {
+      if (publicParams) return;
+      const now = Date.now();
+      const cleaned = links
+        .map((l) => ({ label: (l.label || l.url).trim(), url: l.url.trim() }))
+        .filter((l) => /^https?:\/\//i.test(l.url));
+      mutate((prev) => ({
+        ...prev,
+        meta: { ...prev.meta, updatedAt: now },
+        links: cleaned,
+      }));
+    },
+    [mutate, publicParams],
+  );
+
   const setCellValue = useCallback(
     (rowId: string, colId: string, value: string) => {
       if (publicParams) return;
@@ -735,7 +756,10 @@ export function useGithubShow() {
   const importProjects = useCallback(
     (parsed: GithubShowImportParseResult): GithubShowImportStats => {
       if (publicParams) {
-        return { rowsAdded: 0, columnsCreated: 0, rowsSkipped: 0, errors: ['公开分享模式只读,不能导入'] };
+        return {
+          rowsAdded: 0, columnsCreated: 0, rowsSkipped: 0, activityDays: 0, linksAdded: 0,
+          errors: ['公开分享模式只读,不能导入'],
+        };
       }
       const now = Date.now();
       const prev = docRef.current;
@@ -781,23 +805,53 @@ export function useGithubShow() {
         });
       }
 
-      if (addedRows.length === 0 && newColumns.length === 0) {
+      // 3) 头部外链:按 url 去重追加(已有链接保留)
+      const existingLinkUrls = new Set((prev.links ?? []).map((l) => l.url));
+      const newLinks = (parsed.links ?? []).filter((l) => !existingLinkUrls.has(l.url));
+      const mergedLinks = [...(prev.links ?? []), ...newLinks];
+
+      // 4) 每日贡献 / 总贡献 / 总 commits:导入覆盖同日、保留旧日期
+      const activityDays = Object.keys(parsed.activity ?? {}).length;
+      const hasActivity = activityDays > 0 || parsed.profile !== undefined;
+      const mergedActivity = hasActivity
+        ? {
+            ...(prev.activity ?? emptyActivity()),
+            ...(parsed.profile?.login ? { login: parsed.profile.login } : {}),
+            ...(parsed.profile?.totalContributions !== undefined
+              ? { totalContributions: parsed.profile.totalContributions }
+              : {}),
+            ...(parsed.profile?.totalCommits !== undefined
+              ? { totalCommits: parsed.profile.totalCommits }
+              : {}),
+            daily: { ...(prev.activity?.daily ?? {}), ...(parsed.activity ?? {}) },
+            updatedAt: now,
+          }
+        : prev.activity;
+
+      if (addedRows.length === 0 && newColumns.length === 0 && newLinks.length === 0 && !hasActivity) {
         // 无可写入内容(全部重复 / 全部缺链接)→ 不动 doc
-        return { rowsAdded: 0, columnsCreated: 0, rowsSkipped, errors: [...parsed.errors] };
+        return {
+          rowsAdded: 0, columnsCreated: 0, rowsSkipped, activityDays: 0, linksAdded: 0,
+          errors: [...parsed.errors],
+        };
       }
 
-      // 3) 单次 mutate 提交:一次 setDoc + 一次 600ms debounce save
+      // 5) 单次 mutate 提交:一次 setDoc + 一次 600ms debounce save
       mutate((cur) => ({
         ...cur,
         meta: { ...cur.meta, updatedAt: now },
         columns: [...cur.columns, ...newColumns],
         rows: [...cur.rows, ...addedRows],
+        links: mergedLinks,
+        activity: mergedActivity,
       }));
 
       return {
         rowsAdded: addedRows.length,
         columnsCreated: newColumns.length,
         rowsSkipped,
+        activityDays,
+        linksAdded: newLinks.length,
         errors: [...parsed.errors],
       };
     },
@@ -824,6 +878,8 @@ export function useGithubShow() {
     rows: doc.rows,
     columns: doc.columns,
     widths: doc.widths ?? {},
+    links: doc.links ?? [],
+    activity: doc.activity,
     addRow,
     updateRow,
     deleteRow,
@@ -835,6 +891,7 @@ export function useGithubShow() {
     toggleColumnVisibility,
     setCellValue,
     setColumnWidth,
+    setLinks,
     importProjects,
     retrySave,
     reload,

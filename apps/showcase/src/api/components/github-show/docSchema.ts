@@ -1,11 +1,12 @@
 // apps/showcase/src/api/components/github-show/docSchema.ts
 //
-// Zod 校验 GithubShowDoc 的 load / save 边界 + v1.0.0 ~ v1.5.0 → v1.6.0 迁移。
+// Zod 校验 GithubShowDoc 的 load / save 边界 + v1.0.0 ~ v1.6.0 → v1.7.0 迁移。
 // 防止 KV 里读到脏数据(手改 / 旧版本 / 部分写入)时把 UI 打崩。
 
 import { z } from 'zod';
 import type { GithubShowDoc } from './types';
 import {
+  emptyActivity,
   emptyDoc,
   emptyTombstones,
   migrateDocV100,
@@ -14,6 +15,7 @@ import {
   migrateDocV130,
   migrateDocV140,
   migrateDocV150,
+  migrateDocV160,
 } from './types';
 
 const rowSchema = z.object({
@@ -35,7 +37,19 @@ const tombstonesSchema = z.object({
 
 const widthsSchema = z.record(z.string(), z.number());
 
-// ── v1.6.0(当前形态): widths + tombstones + 列 updatedAt ──────────────
+const linkSchema = z.object({
+  label: z.string(),
+  url: z.string(),
+});
+
+const activitySchema = z.object({
+  login: z.string().optional(),
+  totalContributions: z.number().optional(),
+  totalCommits: z.number().optional(),
+  daily: z.record(z.string(), z.number()).default({}),
+  updatedAt: z.number().optional(),
+});
+
 const columnV160Schema = z.object({
   id: z.string().min(1),
   title: z.string(),
@@ -47,6 +61,23 @@ const columnV160Schema = z.object({
   updatedAt: z.number().optional(),
 });
 
+// ── v1.7.0(当前形态): v1.6 + links + activity(TOML 统计快照)──────────
+const docV170Schema = z.object({
+  meta: z.object({
+    schemaVersion: z.literal('1.7.0'),
+    createdAt: z.number(),
+    updatedAt: z.number(),
+    authorEmail: z.string(),
+  }),
+  columns: z.array(columnV160Schema),
+  rows: z.array(rowSchema),
+  widths: widthsSchema.optional().transform((w) => w ?? {}),
+  tombstones: tombstonesSchema.optional().transform((t) => t ?? emptyTombstones()),
+  links: z.array(linkSchema).optional().transform((l) => l ?? []),
+  activity: activitySchema.optional().transform((a) => a ?? emptyActivity()),
+});
+
+// ── v1.6.0: widths + tombstones + 列 updatedAt ────────────────────────
 const docV160Schema = z.object({
   meta: z.object({
     schemaVersion: z.literal('1.6.0'),
@@ -56,8 +87,8 @@ const docV160Schema = z.object({
   }),
   columns: z.array(columnV160Schema),
   rows: z.array(rowSchema),
-  widths: widthsSchema.optional().transform((w) => w ?? {}),
-  tombstones: tombstonesSchema.optional().transform((t) => t ?? emptyTombstones()),
+  widths: widthsSchema.optional(),
+  tombstones: tombstonesSchema.optional(),
 });
 
 // ── v1.5.0:两个并行形态(widths 列宽版 / tombstones 同步版)──────────────
@@ -159,8 +190,11 @@ const docV100Schema = z.object({
  * - 其它(脏数据 / 非 JSON)→ 空文档兜底,不抛异常
  */
 export function parseDoc(raw: unknown): GithubShowDoc {
+  const v17 = docV170Schema.safeParse(raw);
+  if (v17.success) return v17.data as GithubShowDoc;
+
   const v16 = docV160Schema.safeParse(raw);
-  if (v16.success) return v16.data as GithubShowDoc;
+  if (v16.success) return migrateDocV160(v16.data as Parameters<typeof migrateDocV160>[0]);
 
   const v15 = docV150Schema.safeParse(raw);
   if (v15.success) return migrateDocV150(v15.data as Parameters<typeof migrateDocV150>[0]);
