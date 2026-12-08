@@ -36,7 +36,7 @@ export const FORMAT_PROMPT = `你是一个 GitHub 数据生成助手。根据用
 # [profile]
 # login                字符串  否   GitHub 登录名,如 "octocat"
 # total_contributions  数字    否   过去一年总贡献(commits + PR + issue + review,与 GitHub 主页一致)
-# total_commits        数字    否   所有仓库默认分支的提交总数(全历史)
+# total_commits        数字    否   最近一年由你提交的 commits 总数(各仓库 contributions.totalCount 之和)
 #
 # [[activity]]
 # date   字符串  是   YYYY-MM-DD(必须是真实日期)
@@ -54,6 +54,8 @@ export const FORMAT_PROMPT = `你是一个 GitHub 数据生成助手。根据用
 # output      字符串  否   产出 / 演示链接(不确定写 "")
 # is_fork     布尔    否   是否 fork;仅预览提示,不写入数据
 # visibility  字符串  否   自定义列示例:"公开" / "私有"
+# commits     整数    否   本项目最近一年由你提交的次数(自动建数字列)
+# org         字符串  否   所属组织(可选;个人仓库省略)
 # <其它 key>  字符串  否   自动建自定义文本列,列名 = key
 
 # === 字符串转义(TOML 双引号字符串) ===
@@ -69,7 +71,7 @@ export const FORMAT_PROMPT = `你是一个 GitHub 数据生成助手。根据用
 [profile]
 login = "octocat"
 total_contributions = 1280
-total_commits = 2460
+total_commits = 6051
 
 [[activity]]
 date = "2026-12-06"
@@ -107,30 +109,29 @@ output = ""
  * 采集三块:
  *   1. contributionsCollection(近 12 个月每日贡献 + 总贡献)—— 与主页热力图同口径
  *   2. 仓库清单(按用户选项过滤)
- *   3. 每个仓库默认分支的提交总数,求和得到 total_commits
+ *   3. 把各仓库 contributions.totalCount 求和得到 total_commits(你自己的最近窗口提交数)
  */
 export function buildGhReposPrompt(opts: GhPromptOptions): string {
   const lines: string[] = [];
   lines.push('你是一个本地命令行助手。请调用本机的 GitHub CLI(gh),采集我的 GitHub 数据,输出一段可直接粘贴进 github-show 组件导入框的 TOML。');
   lines.push('');
   lines.push('# 本次条件');
-  lines.push(`- 仓库清单时间窗:最近 ${opts.months} 个月内有推送的仓库`);
-  lines.push(`- 仓库范围:${opts.scope === 'mine' ? '仅我个人的仓库' : '我的仓库 + 我所属组织的仓库'}`);
+  lines.push(`- 时间窗:最近 ${opts.months} 个月(贡献热力图与仓库清单同一窗口;建议 12)`);
+  lines.push(`- 仓库范围:${opts.scope === 'mine' ? '仅我个人的仓库' : '我的仓库 + 我所属组织/协作仓库'}`);
   lines.push(`- fork:${opts.fork === 'exclude' ? '排除 fork 仓库' : '包含 fork 仓库(is_fork 标注)'}`);
   lines.push(`- 可见性:${opts.visibility === 'all' ? '全部(公开 + 私有)' : '仅公开仓库'}`);
-  lines.push('- 贡献热力图固定采集最近 12 个月;总 commits 采集所有仓库默认分支的全历史');
   lines.push('');
   lines.push('# 执行步骤');
   lines.push('1. 运行 `gh auth status` 确认已登录。未登录就停下来提示我执行 `gh auth login`,不要编造数据。');
   lines.push('2. 取登录名:`LOGIN=$(gh api user --jq .login)`');
-  lines.push('3. 计算时间范围(近 12 个月;仓库清单的 cutoff 按上面的时间窗单独算):');
+  lines.push('3. 计算时间范围:');
   lines.push('   - Linux / Git Bash:');
-  lines.push('     FROM=$(date -u -d "12 months ago" +%Y-%m-%dT%H:%M:%SZ)');
+  lines.push(`     FROM=$(date -u -d "${opts.months} months ago" +%Y-%m-%dT%H:%M:%SZ)`);
   lines.push('     TO=$(date -u +%Y-%m-%dT%H:%M:%SZ)');
   lines.push('   - macOS(BSD date):');
-  lines.push('     FROM=$(date -u -v-12m +%Y-%m-%dT%H:%M:%SZ)');
+  lines.push(`     FROM=$(date -u -v-${opts.months}m +%Y-%m-%dT%H:%M:%SZ)`);
   lines.push('     TO=$(date -u +%Y-%m-%dT%H:%M:%SZ)');
-  lines.push('4. 拉取贡献日历(与 GitHub 主页热力图同口径,包含私有贡献):');
+  lines.push('4. 一次 GraphQL 同时取「贡献日历」和「我有提交的仓库」:');
   lines.push(`   gh api graphql -f query='
      query($from: DateTime!, $to: DateTime!) {
        viewer {
@@ -140,59 +141,44 @@ export function buildGhReposPrompt(opts: GhPromptOptions): string {
              totalContributions
              weeks { contributionDays { date contributionCount } }
            }
+           commitContributionsByRepository(maxRepositories: 100) {
+             repository { nameWithOwner url isFork visibility pushedAt }
+             contributions { totalCount }
+           }
          }
        }
      }' -f from="$FROM" -f to="$TO"`);
   lines.push('   从结果中取出:');
   lines.push('   - total_contributions = contributionCalendar.totalContributions');
   lines.push('   - 每一天的 date / contributionCount 输出为 [[activity]](count=0 的日期可以省略)');
-  lines.push('5. 拉取仓库清单(--arg 必须写在 --jq 之前):');
-  lines.push(`   - Linux / Git Bash: CUTOFF=$(date -u -d "${opts.months} months ago" +%Y-%m-%dT%H:%M:%SZ)`);
-  lines.push(`   - macOS: CUTOFF=$(date -u -v-${opts.months}m +%Y-%m-%dT%H:%M:%SZ)`);
-  const visibilityFlag = opts.visibility === 'public' ? ' --visibility public' : '';
-  const forkFilter = opts.fork === 'exclude' ? ' and .isFork == false' : '';
-  const jqExpr = `.[] | select(.pushedAt != null and .pushedAt > $cutoff${forkFilter}) | {repo_url: .url, name: .nameWithOwner, is_fork: .isFork, pushed_at: .pushedAt, visibility: .visibility}`;
-  const jsonFields = 'nameWithOwner,url,isFork,pushedAt,visibility';
-  lines.push(`   gh repo list "$LOGIN" --limit 200${visibilityFlag} \\`);
-  lines.push(`     --json ${jsonFields} \\`);
-  lines.push(`     --jq --arg cutoff "$CUTOFF" \\`);
-  lines.push(`     '${jqExpr}'`);
-  if (opts.scope === 'mine+orgs') {
-    lines.push('   组织仓库逐个拉取后合并:');
-    lines.push(`   for ORG in $(gh api user/orgs --jq '.[].login'); do`);
-    lines.push(`     gh repo list "$ORG" --limit 200${visibilityFlag} \\`);
-    lines.push(`       --json ${jsonFields} \\`);
-    lines.push(`       --jq --arg cutoff "$CUTOFF" \\`);
-    lines.push(`       '${jqExpr}'`);
-    lines.push('   done');
+  lines.push('   - 仓库清单 = commitContributionsByRepository(最近窗口内你有提交的仓库,已覆盖个人/组织/协作)');
+  lines.push('5. 过滤仓库并输出 [[projects]]:');
+  if (opts.scope === 'mine') {
+    lines.push('   - 只保留 owner 等于 $LOGIN 的仓库(仅个人)');
   }
-  lines.push('6. 统计 total_commits(所有仓库默认分支的全历史提交数,逐个仓库求和):');
-  lines.push(`   对第 5 步得到的每个 owner/repo 执行一次,把输出累加:
-   gh api graphql -f query='
-     query($owner: String!, $name: String!) {
-       repository(owner: $owner, name: $name) {
-         defaultBranchRef { target { ... on Commit { history { totalCount } } } }
-       }
-     }' -f owner="\${FULL%%/*}" -f name="\${FULL#*/}" \\
-     --jq '.data.repository.defaultBranchRef.target.history.totalCount'`);
-  lines.push('   空仓库 / 无默认分支的仓库按 0 计;超过 200 个仓库时只统计清单内的仓库。');
+  if (opts.fork === 'exclude') {
+    lines.push('   - 跳过 isFork=true 的仓库');
+  }
+  if (opts.visibility === 'public') {
+    lines.push('   - 跳过 visibility 不是 PUBLIC 的仓库');
+  }
+  lines.push('   - 每个仓库一条:repo_url / name / highlights="" / insights="" / output=""');
+  lines.push('   - visibility 按 PUBLIC/PRIVATE/INTERNAL 输出「公开」/「私有」/「内部」');
+  lines.push('   - commits = 该仓库 contributions.totalCount(最近窗口内你的提交数,组件会自动建数字列)');
+  lines.push('   - 仓库 owner 不是 $LOGIN 时加 org = "<owner>"');
+  lines.push('   - isFork=true 时加 is_fork = true');
+  lines.push('6. total_commits = 上述 commits 列之和(最近窗口内你提交的 commits 总数,不再查全历史)。');
   lines.push('7. 头部链接至少输出一条:');
   lines.push('[[links]]');
   lines.push('label = "GitHub"');
   lines.push('url = "https://github.com/$LOGIN"');
-  lines.push('8. 把上面结果组装成 TOML,结构固定为:[profile] → [[activity]] → [[links]] → [[projects]]。');
-  lines.push('   - repo_url 用 .url;name 用 .nameWithOwner');
-  lines.push('   - highlights / insights / output 一律写空字符串 ""(占位,用户稍后在表格里自填)');
-  lines.push(`   - visibility 按 .visibility 输出「公开」(PUBLIC)或「私有」(PRIVATE / INTERNAL)`);
-  if (opts.fork === 'include') {
-    lines.push('   - is_fork 用 .isFork 的布尔值;排除 fork 时不写 is_fork 字段');
-  }
+  lines.push('8. 组装 TOML,结构固定为:[profile] → [[activity]] → [[links]] → [[projects]]。');
   lines.push('');
   lines.push('# TOML 结构');
   lines.push('[profile]');
   lines.push('login = "octocat"');
-  lines.push('total_contributions = 1280');
-  lines.push('total_commits = 2460');
+  lines.push('total_contributions = 6223');
+  lines.push('total_commits = 6051');
   lines.push('');
   lines.push('[[activity]]');
   lines.push('date = "2026-12-07"');
@@ -209,11 +195,13 @@ export function buildGhReposPrompt(opts: GhPromptOptions): string {
   lines.push('insights = ""');
   lines.push('output = ""');
   lines.push('visibility = "公开"');
+  lines.push('commits = 123');
+  lines.push('org = "owner"');
   if (opts.fork === 'include') lines.push('is_fork = false');
   lines.push('');
   lines.push('# 输出要求');
   lines.push('- 只输出 TOML 文本,不要 markdown 代码块包裹,不要解释、不要写前言');
-  lines.push('- 第一行就是 [profile];仓库按 pushedAt 从新到旧排序');
+  lines.push('- 第一行就是 [profile];仓库按 commits 从多到少排序');
   lines.push('- 拿不到的数据不要编造:该字段省略或写空字符串');
   return lines.join('\n');
 }

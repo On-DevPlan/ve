@@ -42,6 +42,9 @@ export type SyncStatus = 'idle' | 'saving' | 'synced' | 'error';
 
 type PersistStore = GithubShowStoreLite | LocalGithubShowStore | PublicGithubShowStore;
 
+/** 导入时按列名自动选类型的自定义列(数字列可排序/右对齐)。 */
+const NUMBER_COLUMN_TITLES = new Set(['commits', 'stars']);
+
 /** 云端轮询间隔:20s。够快让「另一台设备刚改完」几乎立刻可见,又不会打爆接口。 */
 const SYNC_POLL_MS = 20_000;
 /** 合并提示(「已合并其它设备的 N 项修改」)展示时长。 */
@@ -771,7 +774,8 @@ export function useGithubShow() {
       const newColumns = createdTitles.map((title) => {
         const colId = freshId();
         titleToColId.set(title, colId);
-        return { id: colId, title, type: 'text' as const, createdAt: now, updatedAt: now, hiddenInDisplay: false };
+        const type = NUMBER_COLUMN_TITLES.has(title.toLowerCase()) ? ('number' as const) : ('text' as const);
+        return { id: colId, title, type, createdAt: now, updatedAt: now, hiddenInDisplay: false };
       });
 
       // 2) 与现有行按归一化链接去重

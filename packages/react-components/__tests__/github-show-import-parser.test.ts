@@ -167,12 +167,13 @@ describe('import-prompts', () => {
   it('buildGhReposPrompt 按选项生成对应命令', () => {
     const p = buildGhReposPrompt({ months: 6, scope: 'mine', fork: 'exclude', visibility: 'public' });
     expect(p).toContain('6 months ago');
-    expect(p).toContain('--visibility public');
-    expect(p).toContain('.isFork == false');
-    expect(p).not.toContain('user/orgs'); // 仅个人仓库,不遍历组织
+     expect(p).toContain('visibility 不是 PUBLIC');
+    expect(p).toContain('isFork=true');
+    expect(p).not.toContain('user/orgs'); // 不再遍历组织,贡献查询已覆盖
     expect(p).toContain('gh auth status');
     expect(p).toContain('gh api user --jq .login');
     expect(p).toContain('contributionsCollection');
+    expect(p).toContain('commitContributionsByRepository');
     expect(p).toContain('[[activity]]');
     expect(p).toContain('[[links]]');
     expect(p).toContain('total_commits');
@@ -182,9 +183,8 @@ describe('import-prompts', () => {
   it('组织范围 + 包含 fork 时命令包含组织遍历与 is_fork 字段', () => {
     const p = buildGhReposPrompt({ months: 36, scope: 'mine+orgs', fork: 'include', visibility: 'all' });
     expect(p).toContain('36 months ago');
-    expect(p).toContain('user/orgs');
-    expect(p).not.toContain('--visibility public');
-    expect(p).not.toContain('.isFork == false');
+    expect(p).toContain('组织/协作');
+    expect(p).not.toContain('visibility 不是 PUBLIC');
     expect(p).toContain('is_fork = false');
     expect(p).toContain('macOS');
   });

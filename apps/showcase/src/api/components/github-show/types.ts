@@ -90,7 +90,7 @@ export interface GithubShowActivity {
   login?: string;
   /** 过去一年总贡献数(commits + PR + issue + review;GitHub 主页口径) */
   totalContributions?: number;
-  /** 仓库默认分支的提交总数(全历史;由提示词统计后写入) */
+  /** 最近一年由你提交的 commits 总数(由提示词按仓库 contributions.totalCount 求和) */
   totalCommits?: number;
   daily: Record<string, number>;
   /** 数据生成时间(导入时写入),多端合并按它取较新的一份 */

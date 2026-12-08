@@ -96,7 +96,7 @@ https://<host>/components/github-show?groupId=42&key=my-cover
 [profile]                                    # 可选:总贡献 / 总 commits
 login = "octocat"
 total_contributions = 1280                   # 过去一年贡献(与 GitHub 主页一致)
-total_commits = 2460                         # 所有仓库默认分支的全历史提交数
+total_commits = 6051                         # 最近一年由你提交的 commits 总数
 
 [[activity]]                                 # 可选:每日贡献(热力图数据)
 date = "2026-12-07"                          # YYYY-MM-DD
@@ -141,7 +141,7 @@ fork 排除/包含、可见性 全部/仅公开)+ **「复制 gh 提示词」** 
    - `gh api user --jq .login` 取用户名 → `gh repo list` 按 cutoff 过滤 `pushedAt`
      (组织范围时额外遍历 `gh api user/orgs`)
    - 用 GraphQL `contributionsCollection` 拉最近 12 个月每日贡献 + 总贡献(与主页热力图同口径)
-   - 对每个仓库查 `defaultBranchRef.target.history.totalCount`,求和得到总 commits
+   - 把各仓库 `contributions.totalCount` 求和,得到你最近一年的总 commits
    - 输出本组件可导入的 TOML:`[profile]` + `[[activity]]` + `[[links]]` + `[[projects]]`
      (亮点 / 启发留空占位,visibility 转成中文「公开/私有」列)
 3. 把 agent 输出的 TOML 粘贴回弹窗上方 → 预览 → 确认导入 → 热力图 / 头部链接立即出现,
@@ -177,7 +177,7 @@ interface GithubShowLink {          // v1.7.0:头部可点击外链
 interface GithubShowActivity {      // v1.7.0:TOML 导入的贡献快照
   login?: string;
   totalContributions?: number;      // 过去一年贡献(GitHub 主页口径)
-  totalCommits?: number;            // 所有仓库默认分支全历史提交总数
+  totalCommits?: number;            // 最近一年由你提交的 commits 总数
   daily: Record<string, number>;    // 'YYYY-MM-DD' → 当日贡献数
   updatedAt?: number;
 }

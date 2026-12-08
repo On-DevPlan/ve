@@ -48,7 +48,7 @@ export default function CommitStats({ doc, variant = 'full' }: CommitStatsProps)
               <>
                 过去一年 <b>{totalContributions}</b> 次贡献
                 {totalCommits !== undefined ? (
-                  <span className="sl-gh-gstat__cover">（总 {totalCommits} commits）</span>
+                  <span className="sl-gh-gstat__cover">（提交 {totalCommits} 次）</span>
                 ) : null}
                 {activity?.login ? <span className="sl-gh-gstat__cover">@{activity.login}</span> : null}
               </>
@@ -113,7 +113,7 @@ export default function CommitStats({ doc, variant = 'full' }: CommitStatsProps)
                 </dd>
               </div>
               <div className="sl-gh-gstat__fact">
-                <dt>总 commits</dt>
+                <dt>近一年提交</dt>
                 <dd>
                   {totalCommits !== undefined ? (
                     <>
