@@ -69,6 +69,16 @@ export const EMOJI_SCOPE_REGISTRY: Record<string, EmojiScopeEntry> = (() => {
       groupId: SHARED_GROUP_ID,
     };
   }
+  // emoji-only games（无皮肤管线，但消费 fr EmojiBundle.forGame）：你画我猜（#155）。
+  // 不在 GAME_SKIN_REGISTRY 里（无 skin 管线），需在此显式补 scope，否则管理后台
+  // 表情包 tab 不会出现对应切换项，主人看不到已上传到 emoji_draw-guess-lua:index 的表情。
+  out['draw-guess-lua'] = {
+    scope: 'draw-guess-lua',
+    displayName: '你画我猜',
+    kvIndexKey: kvIndexKeyForScope('draw-guess-lua'),
+    tagPrefix: tagPrefixForScope('draw-guess-lua'),
+    groupId: SHARED_GROUP_ID,
+  };
   return out;
 })();
 
