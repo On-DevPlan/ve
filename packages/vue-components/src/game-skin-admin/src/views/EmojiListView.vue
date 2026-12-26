@@ -3,13 +3,12 @@
      :key="scope" 由父级传入，确保切 scope 时重建 useEmojiAdmin。 -->
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { kvV1Service } from '@api/services';
 import {
   EMOJI_SCOPE_REGISTRY,
   kvIndexKeyForScope,
 } from '../composables/emojiRegistry';
 import { useEmojiAdmin } from '../composables/useEmojiAdmin';
-import { isKvKeyMissing, parseJsonArray } from '../composables/kvHelpers';
+import { isKvKeyMissing, parseJsonArray, readKvIndex } from '../composables/kvHelpers';
 import EmojiPackListView from './EmojiPackListView.vue';
 import EmojiUploadModal from './EmojiUploadModal.vue';
 
@@ -41,11 +40,10 @@ async function loadScopeCounts() {
     scopeEntries.map(async (e) => {
       scopeCounts[e.scope] = null;
       try {
-        const item = await kvV1Service.get({
-          key: e.kvIndexKey,
-          groupId: e.groupId,
-        });
-        scopeCounts[e.scope] = parseJsonArray(item.value).length;
+        // 已登录走 RBAC 读；未登录 / 401 时匿名公开读兜底（#158），
+        // 否则未登录用户看到的全是「…」，误判成「该 scope 没接入」。
+        const read = await readKvIndex(e.kvIndexKey, e.groupId);
+        scopeCounts[e.scope] = parseJsonArray(read.value).length;
       } catch (err) {
         scopeCounts[e.scope] = isKvKeyMissing(err) ? 0 : null;
       }
@@ -60,7 +58,8 @@ function countLabel(scope: string): string {
 }
 
 onMounted(() => {
-  if (admin.loginHint.value === null) admin.loadIndex();
+  // 不再以「已登录」为前提：未登录也要把已接入的表情读出来（只读）。
+  void admin.loadIndex();
   void loadScopeCounts();
 });
 
@@ -140,10 +139,10 @@ async function refreshAll() {
           v-else-if="errorBadge"
           :class="['csa-badge', errorBadge.kind === 'warn' ? 'csa-badge--warn' : 'csa-badge--danger']"
         >{{ errorBadge.text }}</span>
-        <span
-          v-else-if="admin.loginHint.value"
-          class="csa-badge csa-badge--warn"
-        >未登录 · 只读</span>
+        <template v-else-if="admin.loginHint.value">
+          <span class="csa-badge csa-badge--warn">未登录 · 只读</span>
+          <span class="csa-badge csa-badge--info">{{ admin.index.value.length }} 个表情</span>
+        </template>
         <template v-else>
           <span class="csa-badge">{{ admin.myRole.value ?? '未登录' }}</span>
           <span class="csa-badge csa-badge--info">{{ admin.index.value.length }} 个表情</span>

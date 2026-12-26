@@ -49,6 +49,45 @@ export async function resolveGroupRole(
   return 'admin';
 }
 
+export interface KvIndexRead {
+  /** KV value 原文（未解析）。 */
+  value: string;
+  /** RBAC 读到的组内角色；走匿名公开读时恒为 null（无身份）。 */
+  myRole: GroupRole | null;
+  /** true = 本次是匿名公开读兜底拿到的。 */
+  viaPublic: boolean;
+}
+
+/**
+ * 读 KV 索引行（emoji_<scope>:index 等）：已登录优先走 RBAC 读（带 myRole，
+ * 决定 canEdit）；未登录或 RBAC 读失败（401/403/网络）时落到匿名公开读
+ * `/kv/public/:key?groupId=` 兜底。
+ *
+ * 背景（#158）：索引按契约写 `visibility='public'`（fr 客户端匿名读），
+ * 但管理后台此前只走 RBAC 读——未登录 / 无组内读权限时 401，面板显示
+ * 「还没有表情 / 共 0 个表情」，被误判成「表情包未接入」。公开读兜底后
+ * 只读可见已接入的表情，写操作仍由 canEdit（myRole）把门。
+ *
+ * 失败一律抛出（key 不存在时抛 ApiError code 50/404，调用方用
+ * [isKvKeyMissing] 区分「尚未初始化」与真故障）。
+ */
+export async function readKvIndex(key: string, groupId: number): Promise<KvIndexRead> {
+  if (jwtAuth.state.token) {
+    try {
+      const item = await kvV1Service.get({ key, groupId });
+      return {
+        value: item.value,
+        myRole: (item.myRole as GroupRole | undefined) ?? null,
+        viaPublic: false,
+      };
+    } catch {
+      // 401/403/网络：落到公开读兜底，不在这里判定 key 是否缺失。
+    }
+  }
+  const pub = await kvV1Service.getPublic({ key, groupId });
+  return { value: pub.value, myRole: null, viaPublic: true };
+}
+
 /** 安全解析 JSON array；失败返回 []。 */
 export function parseJsonArray(raw: string): unknown[] {
   try {

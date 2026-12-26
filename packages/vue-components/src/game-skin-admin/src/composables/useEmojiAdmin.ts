@@ -6,7 +6,7 @@
 // 对外 API：scope 注入，其余派生；index 为 Flat open-set list。
 
 import { ref, computed, type Ref, type ComputedRef } from 'vue';
-import { kvV1Service, fileV1Service, type KvItem } from '@api/services';
+import { kvV1Service, fileV1Service } from '@api/services';
 import { jwtAuth } from '@api/http/auth-store';
 import { resolveFileUrl } from '@api/tools/file-url';
 
@@ -18,6 +18,7 @@ import {
 import {
   type GroupRole,
   isKvKeyMissing,
+  readKvIndex,
   resolveGroupRole,
 } from './kvHelpers';
 
@@ -85,11 +86,6 @@ export function useEmojiAdmin(scopeOrEntry: string | EmojiScopeEntry | null | un
   const canEdit = computed(() => myRole.value === 'owner' || myRole.value === 'admin');
   const loginHint = computed(() => (jwtAuth.state.token ? null : '未登录：仅可预览，无法修改表情'));
 
-  async function loadKvItem(): Promise<KvItem> {
-    if (!jwtAuth.state.token) throw new Error('not logged in');
-    return kvV1Service.get({ key: entry.kvIndexKey, groupId: entry.groupId });
-  }
-
   async function persistIndex(next: EmojiMeta[]): Promise<void> {
     // 必须 public：fr 客户端匿名读 /kv/public/*；缺省落 private 会导致客户端永远拉不到。
     await kvV1Service.set({
@@ -141,10 +137,12 @@ export function useEmojiAdmin(scopeOrEntry: string | EmojiScopeEntry | null | un
     loading.value = true;
     error.value = null;
     try {
-      const item = await loadKvItem();
-      myRole.value = item.myRole;
+      // 已登录走 RBAC 读（带 myRole）；未登录 / 401 时匿名公开读兜底（#158），
+      // 保证未登录也能只读看到已接入的表情。写操作仍由 canEdit 把门。
+      const read = await readKvIndex(entry.kvIndexKey, entry.groupId);
+      myRole.value = read.myRole;
       try {
-        const parsed = JSON.parse(item.value) as unknown;
+        const parsed = JSON.parse(read.value) as unknown;
         index.value = normalizeList(parsed);
       } catch {
         index.value = [];
