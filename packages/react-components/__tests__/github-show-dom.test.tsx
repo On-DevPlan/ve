@@ -129,7 +129,7 @@ describe('GithubShow', () => {
     // 默认落在「表格」tab:工具栏 + 提交统计分栏 + 展示表
     let text = container.textContent ?? '';
     expect(text).toContain('导出 PDF');
-    expect(text).toContain('提交记录');
+    expect(text).toContain('贡献热力图');
     expect(container.querySelector('.sl-gh-gstat.is-split')).not.toBeNull();
     expect(container.querySelector('.sl-gh-gstat__textcard')).not.toBeNull();
     expect(container.querySelector<HTMLAnchorElement>('.sl-gh-dlink')?.getAttribute('target')).toBe(
@@ -313,5 +313,56 @@ describe('GithubShow', () => {
     await flushLoad();
 
     expect(container.textContent).toContain('技术栈');
+  });
+
+  it('sorts display rows from the compact sort bar (select + direction)', async () => {
+    await act(async () => {
+      root.render(<GithubShow />);
+    });
+    await flushLoad();
+    clickButtonByText('填充示例');
+    await flushLoad();
+    clickButtonByText('添加一行');
+    await flushLoad();
+
+    // 第二行改名,便于断言排序
+    const nameInputs = container.querySelectorAll<HTMLInputElement>('input[aria-label="项目名"]');
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      if (setter) {
+        setter.call(nameInputs[1], 'AAA');
+        nameInputs[1].dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    await flushLoad();
+
+    clickButtonByText('展示');
+    await flushLoad();
+
+    const select = container.querySelector<HTMLSelectElement>('#sl-gh-sort-select');
+    expect(select).not.toBeNull();
+
+    const names = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('.sl-gh-dname')).map((n) => n.textContent ?? '');
+
+    // 升序:A 开头在前
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      if (setter && select) {
+        setter.call(select, 'name');
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    await flushLoad();
+    expect(names()).toEqual(['AAA', 'vuejs/core']);
+
+    // 切方向:降序
+    const dirBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('升序'),
+    );
+    expect(dirBtn).toBeTruthy();
+    act(() => dirBtn!.click());
+    await flushLoad();
+    expect(names()).toEqual(['vuejs/core', 'AAA']);
   });
 });

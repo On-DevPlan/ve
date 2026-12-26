@@ -1,9 +1,12 @@
 // src/engine/import-parser.ts —— github-show TOML 子集导入解析器(零依赖)。
 //
-// 只认 [[projects]] 数组 + 单行 key = "value"(双引号字符串 / 布尔),解析为
-// 项目行数据;未知 key 尝试匹配现有自定义列,匹配不到则进 pendingValues
-// (导入时统一建列)。解析失败 / 缺字段进 errors / warnings,不抛异常。
+// 支持的顶层结构:
+//   [profile]       登录名 / 总贡献 / 总 commits(TOML 由 AI 通过 gh 生成)
+//   [[activity]]    每日贡献(date + count),用于 GitHub 主页同款热力图
+//   [[links]]       头部可点击的外链(label + url,通常 = GitHub 主页)
+//   [[projects]]    项目行(原来的仓库清单)
 //
+// 解析失败 / 缺字段进 errors / warnings,不抛异常。
 // 行扫描 + 一次性正则转义的实现方式与 shortcut-library 的 import-parser 同源,
 // 但语义完全独立 —— 不要跨包复用。
 
@@ -27,8 +30,25 @@ export interface GithubShowImportProject {
   isFork?: boolean;
 }
 
+export interface GithubShowImportProfile {
+  login?: string;
+  totalContributions?: number;
+  totalCommits?: number;
+}
+
+export interface GithubShowImportLink {
+  label: string;
+  url: string;
+}
+
 export interface GithubShowImportParseResult {
   projects: GithubShowImportProject[];
+  /** [profile](可选):总贡献 / 总 commits / 登录名 */
+  profile?: GithubShowImportProfile;
+  /** [[activity]]:date → count */
+  activity: Record<string, number>;
+  /** [[links]]:头部外链 */
+  links: GithubShowImportLink[];
   errors: string[];
   /** fork 计数、类型强转、忽略的表头等(不阻断导入) */
   warnings: string[];
@@ -79,53 +99,73 @@ function extractValue(rawValue: string): { value: string; quoted: boolean } {
   return { value: rawValue, quoted: false };
 }
 
+/** 数字字段:引号 / 裸数字都接受;非法返回 null。 */
+function parseNumber(raw: string, quoted: boolean): number | null {
+  const text = quoted ? raw.trim() : raw.trim();
+  if (!/^-?\d+(?:\.\d+)?$/.test(text)) return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** 'YYYY-MM-DD' 且是真实日期。 */
+function isValidDateKey(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+type Section = 'projects' | 'profile' | 'activity' | 'links' | 'ignored';
+
+interface ProjectDraft {
+  repoUrl: string;
+  name: string;
+  highlights: string;
+  insights: string;
+  output: string;
+  isFork?: boolean;
+  unknown: Array<{ key: string; value: string }>;
+}
+
 /**
  * 解析 TOML 导入文本。
- * - 合法 [[projects]] 表内 key=value 逐条累积;repo_url 必填,缺失整条跳过
- * - 未知 key 按现有列 title 匹配,未命中进 pendingValues + pendingColumnTitles
- * - 文件内重复 repoUrl(归一化后)保留首条 + warning
+ * - [[projects]]:repo_url 必填,缺失整条跳过;未知 key 按现有列匹配 / 待建列
+ * - [profile]:login / total_contributions / total_commits
+ * - [[activity]]:date(YYYY-MM-DD)+ count(非负整数)
+ * - [[links]]:label + url(http/https)
+ * - 其它表头忽略并 warning
  */
 export function parseImportToml(
   toml: string,
   existingColumns: Array<{ id: string; title: string }>,
 ): GithubShowImportParseResult {
   const projects: GithubShowImportProject[] = [];
+  const activity: Record<string, number> = {};
+  const links: GithubShowImportLink[] = [];
+  const profile: GithubShowImportProfile = {};
   const errors: string[] = [];
   const warnings: string[] = [];
   const pendingColumnTitles: string[] = [];
   const seenUrls = new Set<string>();
-  // 列 title → colId(现有列匹配)
+  const seenLinkUrls = new Set<string>();
   const columnsByTitle = new Map(existingColumns.map((c) => [c.title, c.id]));
 
-  const lines = toml.split('\n');
-  // 当前 [[projects]] 表的累积区:字段值 + pending 字段(key 顺序保留)。
-  // ignored=true 的 draft 是「未知表头」的回收站 —— 其下字段静默丢弃,不报错。
-  let draft: {
-    repoUrl: string;
-    name: string;
-    highlights: string;
-    insights: string;
-    output: string;
-    isFork?: boolean;
-    unknown: Array<{ key: string; value: string }>;
-    ignored?: boolean;
-  } | null = null;
+  let section: Section = 'ignored';
+  let project: ProjectDraft | null = null;
+  let activityDraft: { date: string; count: number | null } | null = null;
+  let linkDraft: { label: string; url: string } | null = null;
 
-  function finalizeDraft() {
-    if (!draft) return;
-    if (draft.ignored) {
-      draft = null;
-      return;
-    }
+  function finalizeProject() {
+    if (!project) return;
+    const draft = project;
+    project = null;
     if (!draft.repoUrl.trim()) {
       errors.push('一条项目缺少 repo_url 字段,已跳过');
-      draft = null;
       return;
     }
     const url = normalizeRepoUrl(draft.repoUrl);
     if (seenUrls.has(url)) {
       warnings.push(`重复的仓库链接已跳过: ${url}`);
-      draft = null;
       return;
     }
     seenUrls.add(url);
@@ -149,26 +189,70 @@ export function parseImportToml(
       pendingValues,
       ...(draft.isFork !== undefined ? { isFork: draft.isFork } : {}),
     });
-    draft = null;
   }
 
+  function finalizeActivity() {
+    if (!activityDraft) return;
+    const { date, count } = activityDraft;
+    activityDraft = null;
+    if (!isValidDateKey(date)) {
+      warnings.push(`activity 的日期 "${date}" 不是合法 YYYY-MM-DD,已忽略`);
+      return;
+    }
+    if (count === null || count < 0) {
+      warnings.push(`activity ${date} 的 count 不是非负数字,已忽略`);
+      return;
+    }
+    if (activity[date] !== undefined) warnings.push(`activity 重复日期 ${date},保留后一条`);
+    activity[date] = Math.round(count);
+  }
+
+  function finalizeLink() {
+    if (!linkDraft) return;
+    const { label, url } = linkDraft;
+    linkDraft = null;
+    const trimmed = url.trim();
+    if (!/^https?:\/\//i.test(trimmed)) {
+      warnings.push(`链接 "${url}" 不是 http(s) 地址,已忽略`);
+      return;
+    }
+    if (seenLinkUrls.has(trimmed)) {
+      warnings.push(`重复的链接已跳过: ${trimmed}`);
+      return;
+    }
+    seenLinkUrls.add(trimmed);
+    links.push({ label: label.trim() || trimmed, url: trimmed });
+  }
+
+  function closeSection() {
+    finalizeProject();
+    finalizeActivity();
+    finalizeLink();
+  }
+
+  const lines = toml.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (line === '' || line.startsWith('#')) continue;
 
-    // 表头:只认 [[projects]];其它 [[...]] / [...] 警告并把该表下字段丢进 ignored 草稿
-    const tableMatch = /^\[\[?[^[\]]+\]\]?$/.exec(line);
+    const tableMatch = /^\[\[?([^[\]]+)\]\]?$/.exec(line);
     if (tableMatch) {
-      // [[projects]] 结束上一个 draft,开新 draft;其它表头开 ignored draft
-      const isProjects = line === '[[projects]]';
-      finalizeDraft();
-      draft = {
-        repoUrl: '', name: '', highlights: '', insights: '', output: '',
-        unknown: [],
-        ...(isProjects ? {} : { ignored: true }),
-      };
-      if (!isProjects) {
-        warnings.push(`第 ${i + 1} 行: 忽略未识别的表头 "${line}"(只支持 [[projects]])`);
+      closeSection();
+      const name = tableMatch[1].trim();
+      if (name === 'projects') {
+        section = 'projects';
+        project = { repoUrl: '', name: '', highlights: '', insights: '', output: '', unknown: [] };
+      } else if (name === 'profile') {
+        section = 'profile';
+      } else if (name === 'activity') {
+        section = 'activity';
+        activityDraft = { date: '', count: null };
+      } else if (name === 'links') {
+        section = 'links';
+        linkDraft = { label: '', url: '' };
+      } else {
+        section = 'ignored';
+        warnings.push(`第 ${i + 1} 行: 忽略未识别的表头 "${line}"(支持 [profile] / [[activity]] / [[links]] / [[projects]])`);
       }
       continue;
     }
@@ -179,40 +263,73 @@ export function parseImportToml(
       continue;
     }
     const { key, rawValue } = parts;
-    if (!draft) {
-      errors.push(`第 ${i + 1} 行: 字段 "${key}" 不在任何 [[projects]] 表内`);
+    const { value, quoted } = extractValue(rawValue);
+
+    if (section === 'ignored') continue;
+
+    if (section === 'profile') {
+      if (key === 'login') {
+        profile.login = value.trim();
+      } else if (key === 'total_contributions' || key === 'total_commits') {
+        const n = parseNumber(value, quoted);
+        if (n === null || n < 0) warnings.push(`第 ${i + 1} 行: ${key} 不是非负数字,已忽略`);
+        else profile[key === 'total_contributions' ? 'totalContributions' : 'totalCommits'] = Math.round(n);
+      } else {
+        warnings.push(`第 ${i + 1} 行: [profile] 未知字段 "${key}",已忽略`);
+      }
       continue;
     }
 
-    const { value, quoted } = extractValue(rawValue);
+    if (section === 'activity') {
+      if (!activityDraft) activityDraft = { date: '', count: null };
+      if (key === 'date') activityDraft.date = value.trim();
+      else if (key === 'count') activityDraft.count = parseNumber(value, quoted);
+      else warnings.push(`第 ${i + 1} 行: [[activity]] 未知字段 "${key}",已忽略`);
+      continue;
+    }
 
+    if (section === 'links') {
+      if (!linkDraft) linkDraft = { label: '', url: '' };
+      if (key === 'url') linkDraft.url = value.trim();
+      else if (key === 'label') linkDraft.label = value;
+      else warnings.push(`第 ${i + 1} 行: [[links]] 未知字段 "${key}",已忽略`);
+      continue;
+    }
+
+    // section === 'projects'
+    if (!project) {
+      errors.push(`第 ${i + 1} 行: 字段 "${key}" 不在任何 [[projects]] 表内`);
+      continue;
+    }
     if (key === 'repo_url') {
-      if (quoted) draft.repoUrl = value;
+      if (quoted) project.repoUrl = value;
       else errors.push(`第 ${i + 1} 行: repo_url 必须是双引号字符串`);
     } else if (key === 'is_fork') {
-      // 布尔值可能带引号(is_fork = "yes")也可能裸写(is_fork = true),两种都解析
       const b = parseBoolLoose(quoted ? value : rawValue);
       if (b === null) warnings.push(`第 ${i + 1} 行: is_fork 的值 "${rawValue}" 不是布尔,已忽略`);
-      else draft.isFork = b;
+      else project.isFork = b;
     } else if ((BUILTIN_STRING_FIELDS as readonly string[]).includes(key)) {
-      if (quoted) {
-        draft[key as (typeof BUILTIN_STRING_FIELDS)[number]] = value;
-      } else {
-        // 裸值容忍:数字列值等场景强转字符串
-        draft[key as (typeof BUILTIN_STRING_FIELDS)[number]] = rawValue;
+      if (quoted) project[key as (typeof BUILTIN_STRING_FIELDS)[number]] = value;
+      else {
+        project[key as (typeof BUILTIN_STRING_FIELDS)[number]] = rawValue;
         warnings.push(`第 ${i + 1} 行: ${key} 的值未加引号,已按文本处理`);
       }
     } else if (key === 'pushed_at') {
       // 解析期忽略(仅提示词输出用)
     } else {
-      // 未知 key → 自定义列。字符串值直接用;裸值(数字/布尔)强转文本
-      if (!quoted) {
-        warnings.push(`第 ${i + 1} 行: ${key} 的值未加引号,已按文本处理`);
-      }
-      draft.unknown.push({ key, value: quoted ? value : rawValue });
+      if (!quoted) warnings.push(`第 ${i + 1} 行: ${key} 的值未加引号,已按文本处理`);
+      project.unknown.push({ key, value: quoted ? value : rawValue });
     }
   }
-  finalizeDraft();
+  closeSection();
 
-  return { projects, errors, warnings, pendingColumnTitles };
+  return {
+    projects,
+    profile: Object.keys(profile).length > 0 ? profile : undefined,
+    activity,
+    links,
+    errors,
+    warnings,
+    pendingColumnTitles,
+  };
 }

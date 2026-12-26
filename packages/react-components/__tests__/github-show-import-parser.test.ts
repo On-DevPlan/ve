@@ -101,6 +101,53 @@ describe('parseImportToml', () => {
     expect(r.warnings.some((w) => w.includes('[[repos]]'))).toBe(true);
   });
 
+  it('解析 [profile] / [[activity]] / [[links]] 与项目', () => {
+    const toml = `
+[profile]
+login = "octocat"
+total_contributions = 12
+total_commits = 34
+
+[[activity]]
+date = "2026-12-07"
+count = 3
+
+[[activity]]
+date = "2026-12-06"
+count = 1
+
+[[links]]
+label = "GitHub"
+url = "https://github.com/octocat"
+
+[[projects]]
+repo_url = "https://github.com/octocat/hello-world"
+name = "octocat/hello-world"
+`;
+    const r = parseImportToml(toml, []);
+    expect(r.profile).toEqual({ login: 'octocat', totalContributions: 12, totalCommits: 34 });
+    expect(r.activity).toEqual({ '2026-12-07': 3, '2026-12-06': 1 });
+    expect(r.links).toEqual([{ label: 'GitHub', url: 'https://github.com/octocat' }]);
+    expect(r.projects).toHaveLength(1);
+    expect(r.errors).toEqual([]);
+  });
+
+  it('非法 activity 日期 / 非 http 链接进 warnings 并忽略', () => {
+    const toml = `
+[[activity]]
+date = "2026-02-30"
+count = 2
+
+[[links]]
+label = "bad"
+url = "ftp://example.com"
+`;
+    const r = parseImportToml(toml, []);
+    expect(r.activity).toEqual({});
+    expect(r.links).toEqual([]);
+    expect(r.warnings.length).toBeGreaterThanOrEqual(2);
+  });
+
   it('中文字段值原样保留', () => {
     const toml = '[[projects]]\nrepo_url = "https://github.com/a/b"\nhighlights = "组合式 API、高性能虚拟 DOM"';
     const r = parseImportToml(toml, []);
@@ -109,7 +156,10 @@ describe('parseImportToml', () => {
 });
 
 describe('import-prompts', () => {
-  it('FORMAT_PROMPT 无 emoji 且声明 [[projects]]', () => {
+  it('FORMAT_PROMPT 无 emoji 且声明 [profile] / [[activity]] / [[links]] / [[projects]]', () => {
+    expect(FORMAT_PROMPT).toContain('[profile]');
+    expect(FORMAT_PROMPT).toContain('[[activity]]');
+    expect(FORMAT_PROMPT).toContain('[[links]]');
     expect(FORMAT_PROMPT).toContain('[[projects]]');
     expect(FORMAT_PROMPT).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
   });
@@ -117,20 +167,24 @@ describe('import-prompts', () => {
   it('buildGhReposPrompt 按选项生成对应命令', () => {
     const p = buildGhReposPrompt({ months: 6, scope: 'mine', fork: 'exclude', visibility: 'public' });
     expect(p).toContain('6 months ago');
-    expect(p).toContain('--visibility public');
-    expect(p).toContain('.isFork == false');
-    expect(p).not.toContain('user/orgs'); // 仅个人仓库,不遍历组织
+     expect(p).toContain('visibility 不是 PUBLIC');
+    expect(p).toContain('isFork=true');
+    expect(p).not.toContain('user/orgs'); // 不再遍历组织,贡献查询已覆盖
     expect(p).toContain('gh auth status');
     expect(p).toContain('gh api user --jq .login');
+    expect(p).toContain('contributionsCollection');
+    expect(p).toContain('commitContributionsByRepository');
+    expect(p).toContain('[[activity]]');
+    expect(p).toContain('[[links]]');
+    expect(p).toContain('total_commits');
     expect(p).not.toMatch(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
   });
 
   it('组织范围 + 包含 fork 时命令包含组织遍历与 is_fork 字段', () => {
     const p = buildGhReposPrompt({ months: 36, scope: 'mine+orgs', fork: 'include', visibility: 'all' });
     expect(p).toContain('36 months ago');
-    expect(p).toContain('user/orgs');
-    expect(p).not.toContain('--visibility public');
-    expect(p).not.toContain('.isFork == false');
+    expect(p).toContain('组织/协作');
+    expect(p).not.toContain('visibility 不是 PUBLIC');
     expect(p).toContain('is_fork = false');
     expect(p).toContain('macOS');
   });
